@@ -13,7 +13,7 @@ const TIMEOUT_MS = 500;
 const SERIAL_BAUD = 115200;
 
 function source() {
-    return (process.env.V2V_SOURCE || 'SIM').toUpperCase();
+    return (process.env.V2V_SOURCE || 'GATEWAY').toUpperCase();
 }
 
 async function openClient(ctx) {
@@ -21,7 +21,8 @@ async function openClient(ctx) {
     client.setTimeout(TIMEOUT_MS);
     try {
         if (source() === 'GATEWAY') {
-            const port = process.env.V2V_PORT || 'COM3';
+            const port = process.env.V2V_PORT;
+            if (!port) throw new Error('V2V_PORT is not set (start with scada\\start_scada.bat COMx)');
             await client.connectRTUBuffered(port, {
                 baudRate: SERIAL_BAUD, dataBits: 8, parity: 'none', stopBits: 1
             });

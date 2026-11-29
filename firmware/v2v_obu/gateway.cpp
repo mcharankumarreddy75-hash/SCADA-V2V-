@@ -150,12 +150,12 @@ static uint16_t tenths_or_none(double value) {
         return GW_NONE;
     }
     double x = round(value * 10.0);
-    return (x > 65534.0) ? GW_NONE : (uint16_t)x;
+    return (x >= (double)GW_NONE) ? GW_NONE : (uint16_t)x;
 }
 
 static uint16_t age_u16(uint32_t now_ms, uint32_t seen_ms) {
     uint32_t age = (uint32_t)(now_ms - seen_ms);
-    return (age > 65535u) ? 65535 : (uint16_t)age;
+    return (age > UINT16_MAX) ? (uint16_t)UINT16_MAX : (uint16_t)age;   // S11.3: AGE_MS saturates at 65535
 }
 
 void gw_update_registers(uint32_t now_ms) {

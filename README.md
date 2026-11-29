@@ -335,32 +335,34 @@ real COM port, because only one program can use it.
 
 ### 8.3 Start the SCADA
 
-Node-RED starts on port 1880. The default source is the simulator (`V2V_SOURCE=SIM`, Modbus TCP 127.0.0.1:5020).
+Node-RED starts on port 1880. **The default source is the real gateway** (OBU #2 on USB, Modbus RTU).
+Replace COM5 with your port (find it with `serial_log.py --list`):
+```bat
+scada\start_scada.bat COM5
+```
+Git Bash: `scada/start_scada.sh COM5`. Without a port the launcher stops and lists the serial ports.
 
-Windows (cmd or PowerShell, from the repository root), with the simulator already running:
+Simulator instead (starts `tools/gateway_sim.py` too, Modbus TCP 127.0.0.1:5020):
 ```bat
-scada\start_scada.bat
+scada\start_scada.bat --sim
 ```
-Git Bash:
-```bash
-scada/start_scada.sh
-```
-Real gateway (OBU #2 on USB), set the source and COM port first. Replace COM5 with your port:
-```bat
-set V2V_SOURCE=GATEWAY
-set V2V_PORT=COM5
-scada\start_scada.bat
-```
+`scada\start_demo.bat` does the same and opens the browser. The dashboard header always shows the data source:
+green **LIVE** (real gateway) or orange **SIM** (simulator, or firmware SIM_MODE).
 
 Pages, once the banner says the server is running (the first start takes about 20–30 s to load the palette):
 
 | URL | Content |
 |---|---|
-| http://localhost:1880/dashboard/map | Live map, vehicle markers, red SOS, yellow hazards |
-| http://localhost:1880/dashboard/telemetry | Per-vehicle gauges, chart, values |
-| http://localhost:1880/dashboard/link | Distance, TTC, warning level, latency, counters, gateway status |
-| http://localhost:1880/dashboard/alarms | Active alarms, acknowledge, history, CSV links |
-| http://localhost:1880/dashboard/control | Hazard alert, clear SOS, buzzer test, ping, speed advisory |
+| http://localhost:1880/dashboard/overview | Overview: KPI cards, live map with V2V link, vehicle details, events, road safety, comms, system status |
+| http://localhost:1880/dashboard/map | Live map: vehicle markers with heading, V2V link + distance, red SOS, yellow hazards |
+| http://localhost:1880/dashboard/vehicles | Per-vehicle speed gauge 0–60 km/h, heading, acceleration chart (60 s), roll/pitch, battery, sats/HDOP, RSSI/SNR, PDR, age |
+| http://localhost:1880/dashboard/driver | Driver View (demo of an in-car display) |
+| http://localhost:1880/dashboard/alarms | Active alarms, acknowledge, event log |
+| http://localhost:1880/dashboard/communication | Distance, TTC, warning level, latency, RX/TX/CRC counters, PDR/RSSI/SNR charts |
+| http://localhost:1880/dashboard/history | SQLite reports, alarm history, CSV export |
+| http://localhost:1880/dashboard/controls | Hazard alert, clear SOS, buzzer test, ping, speed advisory, target (All/1/2) |
+| http://localhost:1880/dashboard/settings | Theme, display options, connection details, thresholds from config.h |
+| http://localhost:1880/dashboard/about | Project, hardware, workflow, feature status |
 | http://localhost:1880/worldmap | Stand-alone map |
 | http://localhost:1880/v2v/status | JSON: source, gateway status, latest decoded frame, active alarms |
 | http://localhost:1880/v2v/command?code=4&param=0&target=1 | Send a command (code 1–5, target 0 = all) |

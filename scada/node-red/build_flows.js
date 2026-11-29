@@ -3,6 +3,7 @@
 // Run from anywhere:  node scada/node-red/build_flows.js
 // Function-node bodies are written as normal JavaScript functions below and embedded as text
 // (Node-RED runs each body with msg, node, flow, global, env available).
+// Dashboard pages are Vue templates in ./ui (design system: ui/theme.css, shared mixin: ui/shared.js).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -41,18 +42,119 @@ function func(key, code, outputs, col) {
     }, outputs, col);
 }
 
-// ------------------------------------------------------------------ tab + dashboard config
-nodes.push({ id: TAB, type: 'tab', label: 'V2V SCADA', disabled: false, info: 'Modbus poller, decoder, map, dashboard, alarms, historian, commands.' });
-const base = config('ui-base', 'ui-base', { name: 'V2V SCADA', path: '/dashboard', showPathInSidebar: false, navigationStyle: 'default' });
-const theme = config('ui-theme', 'ui-theme', { name: 'V2V theme', colors: { surface: '#fcfcfd', primary: '#0d74ce', bgPage: '#f9f9fb', groupBg: '#ffffff', groupOutline: '#d9d9e0' } });
-const pages = {};
-[['map', 'Map', '/map', 1], ['tel', 'Telemetry', '/telemetry', 2], ['link', 'V2V Link', '/link', 3],
-    ['alarm', 'Alarms', '/alarms', 4], ['ctrl', 'Control', '/control', 5]].forEach(([k, name, p, order]) => {
-    pages[k] = config('page-' + k, 'ui-page', { name, ui: base.id, path: p, icon: '', layout: 'grid', theme: theme.id, order, className: '' });
+// ------------------------------------------------------------------ firmware constants (read-only display)
+// Safety and radio settings shown on the Settings / Communication pages come straight from config.h.
+const CONFIG_H = path.join(DIR, '..', '..', 'firmware', 'v2v_obu', 'config.h');
+const FW = {};
+for (const mm of fs.readFileSync(CONFIG_H, 'utf8').matchAll(/^\s*#define\s+([A-Z0-9_]+)\s+(-?[0-9]+(?:\.[0-9]+)?)\b/gm)) FW[mm[1]] = Number(mm[2]);
+const FW_KEYS = ['RF_FREQ_MHZ', 'RF_BW_KHZ', 'RF_SF', 'BSM_PERIOD_MS', 'BSM_JITTER_MS', 'EVENT_COPIES', 'NEIGHBOR_TIMEOUT_MS',
+    'TTC_CAUTION_S', 'TTC_CRITICAL_S', 'HARD_BRAKE_MS2', 'HARD_BRAKE_TIME_MS', 'CRASH_G', 'ROLLOVER_DEG', 'ROLLOVER_TIME_MS', 'POTHOLE_G'];
+const UI_CONFIG = {};
+for (const k of FW_KEYS) {
+    if (!(k in FW)) throw new Error('config.h: ' + k + ' not found');
+    UI_CONFIG[k] = FW[k];
+}
+
+// ------------------------------------------------------------------ dashboard config
+nodes.push({ id: TAB, type: 'tab', label: 'V2V SCADA', disabled: false, info: 'V2V Communication System for Indian Roads: Modbus poller, decoder, view model, dashboard, alarms, historian, reports, commands.' });
+// Our own shell (ui/shell.vue) draws the sidebar and header, so Dashboard 2.0's are hidden.
+const base = config('ui-base', 'ui-base', {
+    name: 'V2V-SCADA · V2V Communication System for Indian Roads', path: '/dashboard', appIcon: '', includeClientData: true,
+    acceptsClientConfig: ['ui-notification', 'ui-control'], showPathInSidebar: false, headerContent: 'none',
+    navigationStyle: 'none', titleBarStyle: 'hidden', showReconnectNotification: true, notificationDisplayTime: 1,
+    showDisconnectNotification: true, allowInstall: false
 });
-const group = (key, page, name, width, order) => config('group-' + key, 'ui-group', { name, page: pages[page].id, width, height: 1, order, className: '' });
-// Widget on a group. outputs: 0 for display widgets, 1 for inputs/buttons.
-const widget = (key, type, grp, props, outputs = 0, col = 1) => add(key, type, { group: grp.id, ...props }, outputs, col);
+const theme = config('ui-theme', 'ui-theme', {
+    name: 'V2V theme',
+    colors: { surface: '#060c1a', primary: '#2f8cff', bgPage: '#060c1a', groupBg: '#0e1a32', groupOutline: '#1b2a48' },
+    sizes: { density: 'default', pagePadding: '20px', groupGap: '16px', groupBorderRadius: '16px', widgetGap: '16px' }
+});
+const PAGES = [
+    ['overview', 'Overview', 1], ['map', 'Live Map', 2], ['vehicles', 'Vehicles', 3], ['driver', 'Driver View', 4],
+    ['alarms', 'Alarms & Events', 5], ['communication', 'Communication', 6], ['history', 'History & Reports', 7],
+    ['controls', 'System Controls', 8], ['settings', 'Settings', 9], ['about', 'About', 10]
+];
+const pages = {};
+PAGES.forEach(([k, name, order]) => {
+    pages[k] = config('page-' + k, 'ui-page', { name, ui: base.id, path: '/' + k, icon: '', layout: 'grid', theme: theme.id, order, className: '' });
+});
+
+// Templates: ui/<file>.vue. Dashboard 2.0 ui-templates accept only data, computed, methods, watch,
+// mounted and unmounted (no mixins), so a page that declares  mixins: [V2V_SHARED]  gets the shared
+// object (ui/shared.js) merged into its own component here, at build time.
+const SFC_KEYS = ['name', 'data', 'computed', 'methods', 'watch', 'mounted', 'unmounted'];
+const evalObj = (src, what) => {
+    try { return new Function('V2V_SHARED', '"use strict"; return (' + src + ');')(null); } catch (e) { throw new Error(what + ': ' + e.message); }
+};
+const SHARED = evalObj(fs.readFileSync(path.join(DIR, 'ui', 'shared.js'), 'utf8'), 'ui/shared.js');
+const isIdent = (k) => /^[A-Za-z_$][\w$]*$/.test(k);
+function fnExpr(f) {
+    const s = f.toString();
+    if (/^(async\s+)?function\b/.test(s) || /^(async\s*)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(s)) return s;
+    const mm = s.match(/^(async\s+)?([A-Za-z_$][\w$]*)\s*\(/);       // shorthand method  name (args) { ... }
+    if (mm) return (mm[1] || '') + 'function ' + s.slice((mm[1] || '').length);
+    throw new Error('cannot serialise function: ' + s.slice(0, 60));
+}
+function ser(v) {
+    if (typeof v === 'function') return fnExpr(v);
+    if (Array.isArray(v)) return '[' + v.map(ser).join(', ') + ']';
+    if (v && typeof v === 'object') {
+        return '{\n' + Object.keys(v).map((k) => {
+            if (!isIdent(k)) throw new Error('template keys must be identifiers: ' + k);
+            return '  ' + k + ': ' + ser(v[k]);
+        }).join(',\n') + '\n}';
+    }
+    return JSON.stringify(v);
+}
+function mergeShared(page, file) {
+    for (const k of Object.keys(page)) if (k !== 'mixins' && !SFC_KEYS.includes(k)) throw new Error(file + ': "' + k + '" is not supported in a ui-template');
+    const parts = [];
+    const chain = (a, b) => 'function () { ' + [a, b].filter(Boolean).map((f) => '(' + fnExpr(f) + ').call(this);').join(' ') + ' }';
+    parts.push('data: function () { return Object.assign({}, ' + [SHARED.data, page.data].filter(Boolean).map((f) => '(' + fnExpr(f) + ').call(this)').join(', ') + '); }');
+    for (const k of ['computed', 'methods', 'watch']) {
+        const o = Object.assign({}, SHARED[k] || {});
+        for (const kk of Object.keys(page[k] || {})) {
+            if (k === 'watch' && kk in o) throw new Error(file + ': watch "' + kk + '" clashes with the shared mixin');
+            o[kk] = page[k][kk];
+        }
+        if (Object.keys(o).length) parts.push(k + ': ' + ser(o));
+    }
+    if (SHARED.mounted || page.mounted) parts.push('mounted: ' + chain(SHARED.mounted, page.mounted));
+    if (SHARED.unmounted || page.unmounted) parts.push('unmounted: ' + chain(page.unmounted, SHARED.unmounted));
+    return '{\n' + parts.join(',\n') + '\n}';
+}
+const readUi = (file) => {
+    const text = fs.readFileSync(path.join(DIR, 'ui', file), 'utf8').replace(/V2V_CONFIG/g, () => JSON.stringify(UI_CONFIG));
+    const sm = text.match(/<script>([\s\S]*?)<\/script>/);
+    if (!sm || !/mixins\s*:\s*\[\s*V2V_SHARED\s*\]/.test(sm[1])) return text;
+    const page = evalObj(sm[1].replace(/^\s*export\s+default\s*/, '').trim(), 'ui/' + file);
+    return text.replace(sm[0], () => '<script>\nexport default ' + mergeShared(page, file) + '\n</script>');
+};
+
+// Site-wide design system (dark/light tokens, primitives, Dashboard chrome overrides)
+add('ui-site-style', 'ui-template', {
+    ui: base.id, name: 'V2V design system', order: 0, width: 0, height: 0, templateScope: 'site:style', className: '', head: '',
+    format: fs.readFileSync(path.join(DIR, 'ui', 'theme.css'), 'utf8')
+}, 0, 5);
+// App shell on every page: sidebar + header
+const shell = add('ui-shell', 'ui-template', {
+    ui: base.id, name: 'V2V shell (sidebar + header)', order: 0, width: 0, height: 0, templateScope: 'widget:ui', className: '', head: '',
+    format: readUi('shell.vue')
+}, 0, 5);
+// One full-width template per page. outputs = 1 so pages can send actions back to the flow.
+const pageTpl = (k, file) => {
+    const g = config('group-' + k, 'ui-group', { name: k, page: pages[k].id, width: 12, height: 1, order: 1, showTitle: false, className: '' });
+    return add('ui-page-' + k, 'ui-template', {
+        group: g.id, name: 'Page ' + k, order: 1, width: 12, height: 1, templateScope: 'local', className: 'v2v-auto', head: '',
+        format: readUi(file)
+    }, 1, 5);
+};
+const tpl = {
+    overview: pageTpl('overview', 'overview.vue'), map: pageTpl('map', 'map.vue'), vehicles: pageTpl('vehicles', 'vehicles.vue'),
+    driver: pageTpl('driver', 'driver.vue'), alarms: pageTpl('alarms', 'alarms.vue'), communication: pageTpl('communication', 'comms.vue'),
+    history: pageTpl('history', 'history.vue'), controls: pageTpl('controls', 'controls.vue'), settings: pageTpl('settings', 'settings.vue'),
+    about: pageTpl('about', 'about.vue')
+};
 
 // ------------------------------------------------------------------ SQLite historian
 const schemaSql = `CREATE TABLE IF NOT EXISTS telemetry (
@@ -68,7 +170,8 @@ fs.writeFileSync(path.join(DIR, '..', 'historian', 'schema.sql'), schemaSql);
 const schemaStatements = schemaSql.split(';').map((s) => s.trim()).filter(Boolean).map((s) => s + ';');
 
 const dbCfg = config('db-cfg', 'sqlitedb', { name: 'v2v.db', db: '../historian/v2v.db', mode: 'RWC' });
-const dbNode = (key, sqlquery, sql, col) => add(key, 'sqlite', { name: key, mydb: dbCfg.id, sqlquery, sql }, 1, col);
+const dbNodes = [];
+const dbNode = (key, sqlquery, sql, col) => { const n = add(key, 'sqlite', { name: key, mydb: dbCfg.id, sqlquery, sql }, 1, col); dbNodes.push(n); return n; };
 
 const SQL_TEL = 'INSERT INTO telemetry (ts, vehicle_id, lat, lon, speed_kmh, heading, accel, roll, pitch, flags, battery, rssi, pdr, distance, ttc, warn) VALUES ($ts, $vehicle_id, $lat, $lon, $speed_kmh, $heading, $accel, $roll, $pitch, $flags, $battery, $rssi, $pdr, $distance, $ttc, $warn)';
 const SQL_ALM_INS = 'INSERT INTO alarms (ts, vehicle_id, type, severity, lat, lon) VALUES ($ts, $vehicle_id, $type, $severity, $lat, $lon)';
@@ -91,7 +194,7 @@ const injPoll = add('inject-poll', 'inject', { name: 'Poll every 250 ms', props:
 const fnPoll = func('Modbus poll', body(function () {
     const V2V = global.get('V2V');
     const st = global.get('gwState') || { online: false, errorSince: null, lastOkTs: null, lastErr: null };
-    const status = () => ({ topic: 'status', payload: { online: st.online, errorSince: st.errorSince, lastOkTs: st.lastOkTs, ts: Date.now() } });
+    const status = () => ({ topic: 'status', payload: { online: st.online, errorSince: st.errorSince, lastOkTs: st.lastOkTs, lastErr: st.lastErr, ts: Date.now() } });
     if (!global.get('schemaDone')) { node.send([null, status()]); return null; }
     V2V.withBus(global, (client) => client.readHoldingRegisters(0, 110), 0)
         .then((res) => {
@@ -140,7 +243,7 @@ msg.payload = { ts: Date.now(), gateway, vehicles };
 return msg;`, 1, 2);
 wire(fnPoll, fnDecode, 0);
 
-// ------------------------------------------------------------------ worldmap
+// ------------------------------------------------------------------ worldmap (stand-alone /worldmap page) + hazard bookkeeping
 const fnMap = func('Map markers', body(function () {
     const now = Date.now();
     const R = 6371000;
@@ -208,93 +311,222 @@ const worldmap = add('worldmap', 'worldmap', {
 }, 0, 4);
 wire(fnMap, worldmap);
 
-// ------------------------------------------------------------------ dashboard: Map page
-const gMap = group('map', 'map', 'Worldmap', 12, 1);
-widget('ui-map-iframe', 'ui-template', gMap, {
-    name: 'Map', order: 1, width: 12, height: 12, templateScope: 'local', className: '',
-    format: '<template><iframe src="/worldmap" style="width:100%;height:600px;border:0;"></iframe></template>'
-}, 0, 5);
+// ------------------------------------------------------------------ view model for every dashboard page
+// Output 1: topic v2v/model on every decoded frame (4 Hz) and once a second while offline.
+// Output 2: topic v2v/hist every 2 s: live history since SCADA start (no invented values).
+const fnVM = func('View model', body(function () {
+    const now = Date.now();
+    const src = String(env.get('V2V_SOURCE') || 'GATEWAY').toUpperCase();
+    const port = env.get('V2V_PORT') || '';
+    let st = flow.get('vmStatus') || { online: false, errorSince: null, lastOkTs: null };
+    let data = flow.get('vmData') || null;
+    if (msg.topic === 'status') {
+        st = msg.payload;
+        flow.set('vmStatus', st);
+        if (st.online) return null;                       // the decoded frame carries the update
+        if (now - (flow.get('vmLastOffline') || 0) < 1000) return null;
+        flow.set('vmLastOffline', now);
+    } else {
+        data = msg.payload;
+        flow.set('vmData', data);
+        st = Object.assign({}, st, { online: true });
+    }
+    const online = !!st.online;
+    const connecting = !online && !st.errorSince && !st.lastOkTs;
+    const f1 = (x) => (x === null || x === undefined) ? '—' : Number(x).toFixed(1);
+    const r1 = (x) => (x === null || x === undefined) ? null : Math.round(x * 10) / 10;
+    const DIRS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'];
+    const compass = (h) => DIRS[Math.round((((h % 360) + 360) % 360) / 45) % 8];
 
-// ------------------------------------------------------------------ dashboard: Telemetry page (vehicles 1 and 2)
-const telWidgets = [
-    { kind: 'gauge', label: 'Speed (km/h)', expr: 'v.speedKmh' },
-    { kind: 'text', label: 'Heading', expr: 'f(v.heading, 1) + " deg"' },
-    { kind: 'chart', label: 'Acceleration (m/s2)', expr: 'v.accel', topic: 'accel' },
-    { kind: 'text', label: 'Roll / pitch', expr: '"roll " + v.roll + " deg, pitch " + v.pitch + " deg"' },
-    { kind: 'text', label: 'Battery', expr: 'v.battery + " %" + (v.lowBattery ? "  LOW" : "")' },
-    { kind: 'text', label: 'Sats / HDOP', expr: '"sats " + v.sats + ", HDOP " + v.hdop' },
-    { kind: 'text', label: 'RSSI / SNR', expr: 'v.rssi + " dBm / " + f(v.snr, 1) + " dB"' },
-    { kind: 'text', label: 'PDR', expr: 'f(v.pdr, 1) + " %"' },
-    { kind: 'text', label: 'Age', expr: 'v.ageMs + " ms"' },
-    { kind: 'text', label: 'GPS / flags', expr: '(v.gpsValid ? "fix" : "NO FIX") + ", flags 0x" + v.flags.toString(16)' }
-];
-const fieldCode = (ws) => ws.map((w) => `{ payload: ${w.expr}${w.topic ? `, topic: ${JSON.stringify(w.topic)}` : ''} }`).join(',\n    ');
-const vehicleSplitter = (vid, ws) => func('Telemetry V' + vid, `const f = (x, d) => (x === null || x === undefined) ? '--' : Number(x).toFixed(d);
-const v = msg.payload.vehicles.find((x) => x.id === ${vid});
-if (!v) return [${ws.map(() => 'null').join(', ')}];
-return [
-    ${fieldCode(ws).split('\n').join('\n    ')}
-];`, ws.length, 2);
-[1, 2].forEach((vid, idx) => {
-    const g = group('tel' + vid, 'tel', 'Vehicle ' + vid, 6, 10 + idx);
-    const split = vehicleSplitter(vid, telWidgets);
-    telWidgets.forEach((w, i) => {
-        const key = `tel-${vid}-${i}`;
-        let target;
-        if (w.kind === 'gauge') {
-            target = widget(key, 'ui-gauge', g, { name: w.label, title: w.label, gtype: 'gauge-half', min: 0, max: 60, units: 'km/h', segments: [{ from: 0, color: '#55DBEC' }, { from: 40, color: '#FF9800' }, { from: 50, color: '#F44336' }], width: 6, height: 3, order: i }, 0, 4);
-        } else if (w.kind === 'chart') {
-            target = widget(key, 'ui-chart', g, { name: w.label, label: w.label, chartType: 'line', category: 'topic', categoryType: 'msg', removeOlder: 60, removeOlderUnit: '1', width: 6, height: 4, order: i, xAxisType: 'time', ymin: '', ymax: '' }, 0, 4);
-        } else {
-            target = widget(key, 'ui-text', g, { name: w.label, format: '{{msg.payload}}', layout: 'row-spread', fontSize: 14, width: 6, height: 1, order: i }, 0, 4);
-        }
-        wire(split, target, i);
+    const g = data ? data.gateway : null;
+    const simBit = !!(g && (g.status & 8));
+    const gateway = g ? {
+        id: g.gatewayId, fw: g.fw, uptime: g.uptime, radioOk: !!(g.status & 1), gpsOk: !!(g.status & 2), imuOk: !!(g.status & 4),
+        simMode: simBit, neighbors: g.neighbors, rx: g.rx, tx: g.tx, crc: g.crcErr, rttMs: g.rttMs, acks: g.acks
+    } : null;
+    const raw = data ? data.vehicles : [];
+    const vehicles = raw.slice().sort((a, b) => a.id - b.id).map((v) => {
+        const ev = [];
+        if (v.crash) ev.push({ text: 'CRASH · SOS', sev: 'danger' });
+        if (v.rollover) ev.push({ text: 'ROLLOVER · SOS', sev: 'danger' });
+        if (v.warn === 2) ev.push({ text: 'COLLISION RISK: CRITICAL', sev: 'danger' });
+        if (v.warn === 1) ev.push({ text: 'COLLISION RISK: CAUTION', sev: 'warn' });
+        if (v.hardBrake) ev.push({ text: 'HARD BRAKING', sev: 'warn' });
+        if (v.hazard) ev.push({ text: 'ROAD HAZARD', sev: 'warn' });
+        if (!v.gpsValid) ev.push({ text: 'NO GPS FIX', sev: 'info' });
+        if (v.lowBattery) ev.push({ text: 'LOW BATTERY', sev: 'info' });
+        return {
+            id: v.id, slot: v.slot, isGateway: v.slot === 0, online: v.slot === 0 ? online : (online && v.ageMs < 2000),
+            lat: v.lat, lon: v.lon, speed: r1(v.speedKmh), heading: v.heading, dir: compass(v.heading),
+            accel: v.accel, roll: v.roll, pitch: v.pitch, gpsValid: v.gpsValid, sats: v.sats, hdop: v.hdop,
+            battery: v.battery, lowBattery: v.lowBattery, rssi: v.rssi, snr: v.snr, pdr: v.pdr, ageMs: v.ageMs,
+            distance: v.distance, ttc: v.ttc, warn: v.warn, hardBrake: v.hardBrake, crash: v.crash, rollover: v.rollover,
+            hazard: v.hazard, events: ev
+        };
     });
-    wire(fnDecode, split);
-});
+    const own = raw.find((v) => v.slot === 0) || null;
+    const nb = raw.find((v) => v.slot > 0 && v.distance !== null) || raw.find((v) => v.slot > 0) || null;
+    let link = null;
+    if (nb && g) {
+        link = {
+            a: own ? own.id : g.gatewayId, b: nb.id, distance: nb.distance, ttc: nb.ttc, warn: Math.max(nb.warn, own ? own.warn : 0),
+            rssi: nb.rssi, snr: nb.snr, pdr: nb.pdr, ageMs: nb.ageMs, latency: g.rttMs ? g.rttMs / 2 : null
+        };
+    }
+    let linkQuality = { cls: 'unk', text: 'Unknown' };
+    if (online) {
+        if (!link) linkQuality = { cls: 'unk', text: 'No link' };
+        else if (link.ageMs > 2000) linkQuality = { cls: 'crit', text: 'Lost' };
+        else if (link.pdr >= 90 && link.ageMs < 1000) linkQuality = { cls: 'ok', text: 'Healthy' };
+        else if (link.pdr >= 70) linkQuality = { cls: 'warn', text: 'Degraded' };
+        else linkQuality = { cls: 'crit', text: 'Poor' };
+    }
 
-// ------------------------------------------------------------------ dashboard: V2V Link page
-const linkWidgets = [
-    { key: 'dist', label: 'Distance to neighbour (m)', expr: 'link ? f(link.distance, 1) : "--"', kind: 'text' },
-    { key: 'ttc', label: 'TTC (s)', expr: 'link && link.ttc !== null ? f(link.ttc, 1) : "--"', kind: 'big' },
-    { key: 'warn', label: 'Warning', expr: '({ level: ["SAFE", "CAUTION", "CRITICAL"][link ? link.warn : 0] || "SAFE", color: ["#2e7d32", "#ef6c00", "#c62828"][link ? link.warn : 0] || "#2e7d32" })', kind: 'warn' },
-    { key: 'lat', label: 'Latency (RTT/2, ms)', expr: 'f(gw.rttMs / 2, 1)', kind: 'text' },
-    { key: 'cnt', label: 'RX / TX / CRC errors', expr: '"RX " + gw.rx + "   TX " + gw.tx + "   CRC " + gw.crcErr', kind: 'text' },
-    { key: 'nb', label: 'Active neighbours', expr: 'String(gw.neighbors)', kind: 'text' },
-    { key: 'gst', label: 'Gateway status', expr: '"radio " + ((gw.status & 1) ? "OK" : "FAIL") + " | GPS " + ((gw.status & 2) ? "fix" : "no fix") + " | IMU " + ((gw.status & 4) ? "OK" : "FAIL") + " | SIM " + ((gw.status & 8) ? "on" : "off")', kind: 'text' },
-    { key: 'gid', label: 'Gateway ID / FW / uptime', expr: '"V" + gw.gatewayId + "  fw " + (gw.fw / 100).toFixed(2) + "  up " + gw.uptime + " s"', kind: 'text' }
-];
-const fnLink = func('Link widgets', `const f = (x, d) => (x === null || x === undefined || Number.isNaN(x)) ? '--' : Number(x).toFixed(d);
-const gw = msg.payload.gateway;
-const link = msg.payload.vehicles.filter((x) => x.slot > 0 && x.distance !== null)[0] || null;
-return [
-    ${linkWidgets.map((w) => `{ payload: ${w.expr} }`).join(',\n    ')}
-];`, linkWidgets.length, 2);
-wire(fnDecode, fnLink);
-const gLink = group('link', 'link', 'Link quality', 6, 20);
-linkWidgets.forEach((w, i) => {
-    let t;
-    if (w.kind === 'big') t = widget('link-' + w.key, 'ui-text', gLink, { name: w.label, format: '{{msg.payload}}', layout: 'row-spread', fontSize: 48, width: 6, height: 2, order: i }, 0, 4);
-    else if (w.kind === 'warn') t = widget('link-' + w.key, 'ui-template', gLink, {
-        name: w.label, width: 6, height: 2, order: i, templateScope: 'local', className: '',
-        format: '<template><div :style="{background: color, color: \'#fff\', borderRadius: \'8px\', padding: \'12px\', textAlign: \'center\', fontSize: \'30px\', fontWeight: \'700\'}">{{ level }}</div></template>\n<script>\nexport default {\n  props: [\'msg\'],\n  data() { return { level: \'SAFE\', color: \'#2e7d32\' }; },\n  watch: { msg: { deep: true, handler(m) { if (m && m.payload) { this.level = m.payload.level; this.color = m.payload.color; } } } }\n}\n</script>'
-    }, 0, 4);
-    else t = widget('link-' + w.key, 'ui-text', gLink, { name: w.label, format: '{{msg.payload}}', layout: 'row-spread', fontSize: 14, width: 6, height: 1, order: i }, 0, 4);
-    wire(fnLink, t, i);
-});
+    // Road safety status. UNKNOWN whenever the data is not enough to judge; never claims a collision happened.
+    const name = (v) => 'Vehicle ' + v.id;
+    let safety;
+    if (!online) {
+        safety = {
+            state: 'UNKNOWN', title: connecting ? 'Connecting…' : 'No data from the gateway', items: [],
+            detail: connecting ? 'Opening the Modbus connection.' : (src === 'SIM'
+                ? 'The gateway simulator is not answering on 127.0.0.1:5020. Start it with scada\\start_demo.bat.'
+                : 'OBU #2 is not answering on ' + port + '. Check the USB cable, power and COM port.')
+        };
+    } else {
+        const vv = vehicles.filter((v) => v.online);
+        const items = [];
+        const sos = vv.find((v) => v.crash || v.rollover);
+        const crit = vv.find((v) => v.warn === 2);
+        const caut = vv.find((v) => v.warn === 1);
+        const brake = vv.find((v) => v.hardBrake);
+        const haz = vv.find((v) => v.hazard);
+        vv.filter((v) => v.crash || v.rollover).forEach((v) => items.push({ text: 'SOS · ' + name(v), cls: 'crit' }));
+        if (crit) items.push({ text: 'Collision risk: critical', cls: 'crit' });
+        else if (caut) items.push({ text: 'Collision risk: caution', cls: 'warn' });
+        vv.filter((v) => v.hardBrake).forEach((v) => items.push({ text: 'Hard braking · ' + name(v), cls: 'warn' }));
+        vv.filter((v) => v.hazard).forEach((v) => items.push({ text: 'Hazard · ' + name(v), cls: 'warn' }));
+        const other = (v) => link ? (link.a === v.id ? link.b : link.a) : null;
+        const closing = (v) => link ? 'Vehicle ' + v.id + ' is closing on Vehicle ' + other(v) + ': ' + f1(link.distance) + ' m apart' +
+            (link.ttc !== null ? ', about ' + f1(link.ttc) + ' s to collision at current speeds' : '') + '. Estimated risk, not a collision.' : '';
+        const gpsMissing = link && [link.a, link.b].some((id) => { const x = vehicles.find((v) => v.id === id); return !x || !x.gpsValid; });
+        if (sos) safety = { state: 'CRITICAL', title: 'SOS: ' + (sos.crash ? 'crash' : 'rollover') + ' detected on ' + name(sos), detail: 'Detected by the vehicle\'s motion sensor. It is broadcasting its GPS location every second. Acknowledge the alarm once handled.', items };
+        else if (crit) safety = { state: 'CRITICAL', title: 'Collision risk: critical', detail: closing(crit), items };
+        else if (caut) safety = { state: 'WARNING', title: 'Collision risk: caution', detail: closing(caut), items };
+        else if (brake) safety = { state: 'WARNING', title: 'Emergency braking by ' + name(brake), detail: 'Hard braking detected; a brake alert was broadcast to the vehicles behind it.', items };
+        else if (haz) safety = { state: 'WARNING', title: 'Road hazard reported by ' + name(haz), detail: 'A pothole or road hazard was detected and shared with nearby vehicles. It is marked on the map.', items };
+        else if (!link || vv.length < 2) safety = { state: 'UNKNOWN', title: 'Not enough data', detail: 'Only ' + vv.length + ' vehicle(s) reporting. Collision risk needs two vehicles in radio range.', items };
+        else if (gpsMissing) safety = { state: 'UNKNOWN', title: 'GPS fix missing', detail: 'Distance and collision risk need a GPS fix on both vehicles.', items };
+        else safety = { state: 'SAFE', title: 'Normal', detail: 'No collision risk detected. Vehicles ' + f1(link.distance) + ' m apart.', items: [{ text: 'No braking events', cls: 'ok' }, { text: 'No hazards', cls: 'ok' }] };
+    }
 
-// ------------------------------------------------------------------ alarms: logic, DB, UI
+    const entries = flow.get('alarms') || [];
+    const list = entries.slice().reverse().map((e) => ({
+        ts: e.ts, key: e.key, type: e.type, vid: e.vehicle_id, who: e.who, title: e.title, sev: e.severity,
+        cleared: e.cleared, acked: e.acked, critical: e.critical, lat: e.lat, lon: e.lon
+    }));
+    const alarms = {
+        list, active: list.length, critical: list.filter((a) => a.sev === 'CRITICAL').length,
+        unacked: list.filter((a) => a.critical && !a.acked).length
+    };
+    const events = (flow.get('eventLog') || []).slice(-50).reverse();
+
+    const dbErr = flow.get('dbErr');
+    const dbReady = !!global.get('schemaDone');
+    const S = (k, nm, icon, state, text, tip) => ({ k, name: nm, icon, state, text, tip: tip || '' });
+    const gwState = online ? 'ok' : (connecting ? 'unknown' : 'down');
+    const bit = (ok, okText, badText, badState) => !online || !gateway ? ['unknown', 'Unknown'] : (ok ? ['ok', okText] : [badState || 'down', badText]);
+    const radio = bit(gateway && gateway.radioOk, 'Active', 'Fault');
+    const gps = bit(gateway && gateway.gpsOk, 'Fix', 'No fix', 'warn');
+    const imu = bit(gateway && gateway.imuOk, 'OK', 'Fault');
+    const system = [
+        S('radio', 'V2V radio', 'mdi-radio-tower', radio[0], radio[1], 'SX1281 radio status reported by the gateway OBU'),
+        S('gps', 'GPS (gateway)', 'mdi-crosshairs-gps', gps[0], gps[1]),
+        S('imu', 'IMU (gateway)', 'mdi-axis-arrow', imu[0], imu[1]),
+        S('gw', 'Gateway', 'mdi-router-wireless', gwState, online ? 'Vehicle ' + (gateway ? gateway.id : '?') : (connecting ? 'Connecting' : 'Offline')),
+        S('modbus', 'Modbus', 'mdi-swap-horizontal', gwState, online ? (src === 'SIM' ? 'TCP · 4 Hz' : 'RTU · 4 Hz') : (st.errorSince ? 'No reply ' + Math.round((now - st.errorSince) / 1000) + ' s' : 'Connecting'), st.lastErr || ''),
+        S('db', 'Database', 'mdi-database-outline', dbErr && now - dbErr.ts < 60000 ? 'down' : (dbReady ? 'ok' : 'unknown'), dbErr && now - dbErr.ts < 60000 ? 'Error' : (dbReady ? 'Recording' : 'Starting'), dbErr ? dbErr.msg : ''),
+        S('sim', 'Simulation mode', 'mdi-flask-outline', src === 'SIM' || simBit ? 'warn' : 'ok', src === 'SIM' ? 'PC simulator' : (simBit ? 'Firmware SIM_MODE' : 'Off (live)'))
+    ];
+    const source = src === 'SIM'
+        ? { mode: 'SIM', port, kind: 'sim', label: 'Simulation', detail: 'Data from the PC gateway simulator (tools/gateway_sim.py). No real vehicles are connected.' }
+        : simBit
+            ? { mode: 'GATEWAY', port, kind: 'sim', label: 'Simulated motion', detail: 'Real gateway on ' + port + ', but the firmware SIM_MODE is on: GPS and motion are simulated, the radio is real.' }
+            : { mode: 'GATEWAY', port, kind: 'live', label: 'Live hardware', detail: 'OBU #2 gateway on ' + port + '. Values are measured by the vehicles.' };
+
+    const model = {
+        topic: 'v2v/model',
+        payload: {
+            ts: now, conn: { online, connecting, errorSince: st.errorSince, lastOkTs: st.lastOkTs }, source, gateway, vehicles,
+            link, linkQuality, safety, alarms, events, hazards: flow.get('hazards') || [], system
+        }
+    };
+
+    // live history, one sample every 2 s while data arrives (max 300 samples = 10 min)
+    let histOut = null;
+    if (msg.topic !== 'status' && g) {
+        const H = flow.get('vmHist') || { t: [], txr: [], rxr: [], pdr: [], rssi: [], snr: [], dist: [], v: {}, last: null };
+        if (!H.last || now - H.last.t >= 2000) {
+            const dt = H.last ? (now - H.last.t) / 1000 : null;
+            const d16 = (a, b) => ((a - b) % 65536 + 65536) % 65536;
+            const rate = (cur, prev) => (dt && dt < 10) ? Math.round(d16(cur, prev) / dt * 10) / 10 : null;
+            H.t.push(now);
+            H.txr.push(H.last ? rate(g.tx, H.last.tx) : null);
+            H.rxr.push(H.last ? rate(g.rx, H.last.rx) : null);
+            H.pdr.push(nb ? nb.pdr : null);
+            H.rssi.push(nb ? nb.rssi : null);
+            H.snr.push(nb ? nb.snr : null);
+            H.dist.push(nb ? nb.distance : null);
+            const len = H.t.length;
+            for (const v of raw) if (!H.v[v.id]) H.v[v.id] = { spd: new Array(len - 1).fill(null), acc: new Array(len - 1).fill(null) };
+            for (const id of Object.keys(H.v)) {
+                const v = raw.find((x) => String(x.id) === id);
+                H.v[id].spd.push(v ? r1(v.speedKmh) : null);
+                H.v[id].acc.push(v ? v.accel : null);
+            }
+            const MAX = 300;
+            if (H.t.length > MAX) {
+                const cut = H.t.length - MAX;
+                for (const k of ['t', 'txr', 'rxr', 'pdr', 'rssi', 'snr', 'dist']) H[k].splice(0, cut);
+                for (const id of Object.keys(H.v)) { H.v[id].spd.splice(0, cut); H.v[id].acc.splice(0, cut); }
+            }
+            H.last = { t: now, tx: g.tx, rx: g.rx };
+            flow.set('vmHist', H);
+            histOut = { topic: 'v2v/hist', payload: { t: H.t, txr: H.txr, rxr: H.rxr, pdr: H.pdr, rssi: H.rssi, snr: H.snr, dist: H.dist, v: H.v } };
+        }
+    }
+    return [model, histOut];
+}), 2, 4);
+wire(fnDecode, fnVM);
+wire(fnPoll, fnVM, 1);
+Object.values(tpl).forEach((t) => wire(fnVM, t, 0));
+wire(fnVM, shell, 0);
+[tpl.overview, tpl.vehicles, tpl.communication].forEach((t) => wire(fnVM, t, 1));
+
+// ------------------------------------------------------------------ alarms: logic + DB
 const fnAlarm = func('Alarm logic', body(function () {
     const now = Date.now();
     const t = msg.topic || '';
     const pl = msg.payload;
     let entries = flow.get('alarms') || [];
-    let selected = flow.get('ackSel') || null;
     let latest = flow.get('latest') || null;
     let gw = flow.get('gwStatus') || { online: true, errorSince: null };
     const seen = flow.get('seenIds') || [];
     const gpsSince = flow.get('gpsSince') || {};
     const outIns = [], outClr = [], outAck = [], notes = [];
+    const eventLog = flow.get('eventLog') || [];
+    const who = (vid) => vid ? 'Vehicle ' + vid : 'Gateway';
+    const TITLE = {
+        'Crash / SOS': 'Crash detected · SOS sent',
+        'Rollover': 'Rollover detected · SOS sent',
+        'Collision risk': 'Forward collision warning (critical)',
+        'Hard braking': 'Emergency braking alert',
+        'Road hazard': 'Road hazard reported',
+        'V2V link lost': 'V2V radio link lost',
+        'GPS fix lost': 'GPS fix lost (> 5 s)',
+        'Low battery': 'Low battery',
+        'Gateway offline': 'Gateway offline (SCADA cannot reach OBU #2)'
+    };
+    const title = (type) => TITLE[type] || type;
 
     const ackWhere = (pred) => {
         for (const e of entries) {
@@ -305,9 +537,12 @@ const fnAlarm = func('Alarm logic', body(function () {
         }
     };
     if (t === 'status') { gw = pl; flow.set('gwStatus', gw); }
-    else if (t === 'ackSelect') { selected = Number(pl) || null; }
     else if (t === 'ack_all') { ackWhere(() => true); }
-    else if (t === 'ack_sel') { if (selected) ackWhere((e) => e.ts === selected); }
+    else if (t === 'ack_one') {
+        const ts = Number(pl && pl.ts);
+        const key = pl && pl.key;
+        if (ts) ackWhere((e) => e.ts === ts && (!key || e.key === key));
+    }
     else if (pl && pl.gateway && pl.vehicles) { latest = pl; flow.set('latest', pl); }
 
     // Conditions to evaluate: key -> {type, vid, sev, lat, lon, on}
@@ -342,20 +577,22 @@ const fnAlarm = func('Alarm logic', body(function () {
         const k = w.vid + ':' + w.type;
         const idx = entries.findIndex((e) => e.key === k && !e.cleared);
         if (w.on && idx < 0) {
-            entries.push({ key: k, type: w.type, vehicle_id: w.vid, severity: w.sev, ts: now, lat: w.lat, lon: w.lon, cleared: false, cleared_ts: null, acked: false, ack_ts: null, critical: w.sev === 'CRITICAL' });
+            entries.push({ key: k, type: w.type, title: title(w.type), who: who(w.vid), vehicle_id: w.vid, severity: w.sev, ts: now, lat: w.lat, lon: w.lon, cleared: false, cleared_ts: null, acked: false, ack_ts: null, critical: w.sev === 'CRITICAL' });
             outIns.push({ params: { $ts: now, $vehicle_id: w.vid, $type: w.type, $severity: w.sev, $lat: w.lat, $lon: w.lon } });
-            notes.push('ALARM ' + w.sev + ': ' + w.type + (w.vid ? ' (V' + w.vid + ')' : ' (gateway)'));
+            if (w.sev === 'CRITICAL' || w.sev === 'HIGH') notes.push(w.sev + ': ' + who(w.vid) + ' · ' + title(w.type));   // pop-ups only for serious events
+            eventLog.push({ ts: now, sev: w.sev, type: w.type, vid: w.vid, who: who(w.vid), title: title(w.type), cleared: false });
         } else if (!w.on && idx >= 0) {
             const e = entries[idx];
             e.cleared = true; e.cleared_ts = now;
             outClr.push({ params: { $cleared_ts: now, $ts: e.ts, $vehicle_id: e.vehicle_id, $type: e.type } });
+            eventLog.push({ ts: now, sev: e.severity, type: e.type, vid: e.vehicle_id, who: who(e.vehicle_id), title: title(e.type), cleared: true });
         }
     }
+    flow.set('eventLog', eventLog.slice(-100));
     // Non-critical cleared alarms leave the list; CRITICAL ones stay until acknowledged
     entries = entries.filter((e) => !e.cleared || (e.critical && !e.acked));
 
     flow.set('alarms', entries);
-    flow.set('ackSel', selected);
     flow.set('seenIds', seen);
     flow.set('gpsSince', gpsSince);
 
@@ -363,17 +600,10 @@ const fnAlarm = func('Alarm logic', body(function () {
         time: new Date(e.ts).toLocaleTimeString(), vehicle: e.vehicle_id, type: e.type, severity: e.severity,
         state: (e.cleared ? 'CLEARED' : 'ACTIVE') + (e.acked ? ', acked' : ', not acked')
     }));
-    flow.set('visible', rows);
-    const rowsJson = JSON.stringify(rows);
-    const tblOut = flow.get('tblJson') !== rowsJson ? [{ payload: rows }] : [];
-    flow.set('tblJson', rowsJson);
-    const opts = entries.map((e) => ({ label: new Date(e.ts).toLocaleTimeString() + ' V' + e.vehicle_id + ' ' + e.type + ' [' + (e.cleared ? 'cleared' : 'active') + ']', value: String(e.ts) }));
-    const optsJson = JSON.stringify(opts);
-    const dropOut = flow.get('dropJson') !== optsJson ? [{ options: opts.length ? opts : [{ label: '(none)', value: '' }], payload: selected ? String(selected) : '' }] : [];
-    flow.set('dropJson', optsJson);
+    flow.set('visible', rows);   // keys kept stable for GET /v2v/status
 
-    return [outIns, outClr, outAck, notes.map((n) => ({ payload: n })), tblOut, dropOut];
-}), 6, 5);
+    return [outIns, outClr, outAck, notes.map((n) => ({ payload: n }))];
+}), 4, 5);
 wire(fnDecode, fnAlarm);
 wire(fnPoll, fnAlarm, 1);
 
@@ -384,30 +614,6 @@ wire(fnAlarm, dbAlarmIns, 0);
 wire(fnAlarm, dbAlarmClr, 1);
 wire(fnAlarm, dbAlarmAck, 2);
 
-const gAlarm = group('alarm', 'alarm', 'Active alarms', 12, 30);
-const tblActive = widget('tbl-active', 'ui-table', gAlarm, { name: 'Active alarms', label: 'Active alarms (CRITICAL stay until acknowledged)', autocols: true, showSearch: false, deselect: true, selectionType: 'none', width: 12, height: 6, order: 1, maxrows: 0, passthru: false, action: 'replace' }, 0, 5);
-const dropAck = widget('drop-ack', 'ui-dropdown', gAlarm, { name: 'ackSelect', label: 'Alarm to acknowledge', topic: 'ackSelect', topicType: 'str', options: [{ label: '(none)', value: '' }], width: 6, height: 1, order: 2, passthru: false, multiple: false, clearable: false, payload: '', className: '' }, 1, 5);
-const btnAckSel = widget('btn-ack-sel', 'ui-button', gAlarm, { name: 'ack_sel', label: 'Acknowledge selected', payload: 'click', payloadType: 'str', topic: 'ack_sel', topicType: 'str', width: 3, height: 1, order: 3, icon: '', className: '' }, 1, 5);
-const btnAckAll = widget('btn-ack-all', 'ui-button', gAlarm, { name: 'ack_all', label: 'Acknowledge all', payload: 'click', payloadType: 'str', topic: 'ack_all', topicType: 'str', width: 3, height: 1, order: 4, icon: '', className: '' }, 1, 5);
-wire(fnAlarm, tblActive, 4);
-wire(fnAlarm, dropAck, 5);
-wire(dropAck, fnAlarm);
-wire(btnAckSel, fnAlarm);
-wire(btnAckAll, fnAlarm);
-
-const gHist = group('hist', 'alarm', 'Alarm history (last 100, from SQLite)', 12, 31);
-const injHist = add('inject-hist', 'inject', { name: 'History every 10 s', props: [{ p: 'payload' }, { p: 'topic', vt: 'str' }], repeat: '10', crontab: '', once: true, onceDelay: 2, topic: 'SELECT id, ts, vehicle_id, type, severity, acked, ack_ts, cleared_ts FROM alarms ORDER BY id DESC LIMIT 100', payload: '', payloadType: 'date' }, 1, 0);
-const dbHist = dbNode('DB alarm history', 'msg.topic', '', 6);
-const tblHist = widget('tbl-hist', 'ui-table', gHist, { name: 'Alarm history', label: 'Alarm history', autocols: true, showSearch: true, deselect: true, selectionType: 'none', width: 12, height: 6, order: 1, maxrows: 0, passthru: false, action: 'replace' }, 0, 5);
-wire(injHist, dbHist);
-wire(dbHist, tblHist);
-
-const gExport = group('export', 'alarm', 'Export (SQLite historian)', 12, 32);
-widget('link-export', 'ui-template', gExport, {
-    name: 'CSV export', width: 12, height: 1, order: 1, templateScope: 'local', className: '',
-    format: '<template><div style="font-size:15px;"><a href="/v2v/export.csv?table=alarms" target="_blank">Download alarms CSV</a> &nbsp;|&nbsp; <a href="/v2v/export.csv?table=telemetry" target="_blank">Download telemetry CSV</a></div></template>'
-}, 0, 5);
-
 const notif = add('notify', 'ui-notification', { ui: base.id, name: 'Alarm notices', position: 'top right', colorDefault: true, color: null, displayTime: '5', showCountdown: true, outputs: 0, allowDismiss: true, dismissText: 'Dismiss', allowConfirm: false, confirmText: 'Confirm', showInput: false, inputType: 'text', inputLabel: '', raw: false, className: '' }, 0, 6);
 wire(fnAlarm, notif, 3);
 
@@ -416,9 +622,11 @@ const fnHist = func('Historian 1 Hz', body(function () {
     const now = Date.now();
     const last = flow.get('lastTel') || {};
     const out = [];
+    // S12.6: one row per vehicle per wall-clock second (a "1000 ms since last row" test drifts to ~1.2 s with a 250 ms poll)
+    const sec = Math.floor(now / 1000);
     for (const v of msg.payload.vehicles) {
-        if (last[v.id] && now - last[v.id] < 1000) continue;
-        last[v.id] = now;
+        if (last[v.id] === sec) continue;
+        last[v.id] = sec;
         out.push({ params: { $ts: now, $vehicle_id: v.id, $lat: v.lat, $lon: v.lon, $speed_kmh: v.speedKmh, $heading: v.heading, $accel: v.accel, $roll: v.roll, $pitch: v.pitch, $flags: v.flags, $battery: v.battery, $rssi: v.rssi, $pdr: v.pdr, $distance: v.distance, $ttc: v.ttc, $warn: v.warn } });
     }
     flow.set('lastTel', last);
@@ -428,15 +636,18 @@ wire(fnDecode, fnHist);
 const dbTel = dbNode('DB telemetry insert', 'prepared', SQL_TEL, 6);
 wire(fnHist, dbTel);
 
-// ------------------------------------------------------------------ commands
-const gCtrl = group('ctrl', 'ctrl', 'Commands', 6, 40);
-const btn = (key, label, payload, order) => widget('btn-' + key, 'ui-button', gCtrl, { name: key, label, payload, payloadType: 'str', topic: 'cmd', topicType: 'str', width: 3, height: 1, order, icon: '', className: '' }, 1, 5);
-const btns = [btn('hazard', 'Hazard alert (1)', 'hazard', 1), btn('clearsos', 'Clear SOS (3)', 'clearsos', 2), btn('buzzer', 'Buzzer test (4)', 'buzzer', 3), btn('ping', 'Ping (5)', 'ping', 4)];
-const gSpeed = group('speed', 'ctrl', 'Speed advisory and target', 6, 41);
-const speedIn = widget('speed-in', 'ui-number-input', gSpeed, { name: 'speed', label: 'Speed limit (km/h)', topic: 'speed', topicType: 'str', min: 0, max: 200, width: 3, height: 1, order: 1, passthru: false, sendOnDelay: false, sendOnBlur: true, sendOnEnter: true, className: '', clearable: false, icon: '', iconPosition: 'left', iconInnerPosition: 'inside', spinner: 'default', tooltip: '' }, 1, 5);
-const btnAdv = widget('btn-advisory', 'ui-button', gSpeed, { name: 'advisory', label: 'Speed advisory (2)', payload: 'advisory', payloadType: 'str', topic: 'cmd', topicType: 'str', width: 3, height: 1, order: 2, icon: '', className: '' }, 1, 5);
-const dropTarget = widget('drop-target', 'ui-dropdown', gSpeed, { name: 'target', label: 'Target', topic: 'target', topicType: 'str', options: [{ label: 'All', value: '0' }, { label: 'Vehicle 1', value: '1' }, { label: 'Vehicle 2', value: '2' }], width: 6, height: 1, order: 3, passthru: false, multiple: false, clearable: false, payload: '', className: '' }, 1, 5);
+// ------------------------------------------------------------------ actions from dashboard pages
+const fnUi = func('UI actions', body(function () {
+    const t = msg.topic;
+    if (t === 'ui_cmd') return [msg, null, null];
+    if (t === 'ack_one' || t === 'ack_all') return [null, msg, null];
+    if (t === 'report') return [null, null, msg];
+    return [null, null, null];
+}), 3, 6);
+Object.values(tpl).forEach((t) => wire(t, fnUi));
+wire(fnUi, fnAlarm, 1);
 
+// ------------------------------------------------------------------ commands
 const fnCmd = func('Command builder', body(function () {
     const codes = { hazard: 1, advisory: 2, clearsos: 3, buzzer: 4, ping: 5 };
     const fail = (text) => { msg.statusCode = 400; msg.headers = { 'Content-Type': 'application/json' }; msg.payload = { ok: false, error: text }; return [null, msg]; };
@@ -449,41 +660,104 @@ const fnCmd = func('Command builder', body(function () {
         msg.payload = [code, param, target, 1];
         return [msg, null];
     }
-    if (msg.topic === 'target') { flow.set('target', Number(msg.payload) || 0); return [null, null]; }
-    if (msg.topic === 'speed') { flow.set('speed', Number(msg.payload) || 0); return [null, null]; }
-    if (msg.topic === 'cmd') {
-        const name = String(msg.payload);
+    if (msg.topic === 'ui_cmd') {
+        const p = msg.payload || {};
+        const name = String(p.name);
         if (!Object.prototype.hasOwnProperty.call(codes, name)) return [null, null];
-        const code = codes[name];
-        const param = code === 2 ? (flow.get('speed') || 50) : 0;
-        const target = flow.get('target') || 0;
-        msg.payload = [code, param, target, 1];
+        const target = Number(p.target || 0);
+        if (!Number.isInteger(target) || target < 0 || target > 254) return [null, null];
+        let param = 0;
+        if (codes[name] === 2) {
+            param = Number(p.speed);
+            if (!Number.isInteger(param) || param < 1 || param > 250) return [null, null];
+        }
+        msg.payload = [codes[name], param, target, 1];
         return [msg, null];
     }
     return [null, null];
 }), 2, 3);
-wire(btns[0], fnCmd); btns.slice(1).forEach((b) => wire(b, fnCmd));
-wire(btnAdv, fnCmd);
-wire(speedIn, fnCmd);
-wire(dropTarget, fnCmd);
+wire(fnUi, fnCmd, 0);
 
 const fnWrite = func('Modbus write', body(function () {
     const V2V = global.get('V2V');
     const regs = msg.payload;
     const isHttp = !!msg.res;
+    const names = { 1: 'Hazard alert', 2: 'Speed advisory (' + regs[1] + ' km/h)', 3: 'Clear SOS', 4: 'Buzzer test', 5: 'Ping' };
+    const what = (names[regs[0]] || 'Command ' + regs[0]) + ' to ' + (regs[2] ? 'Vehicle ' + regs[2] : 'all vehicles');
     V2V.withBus(global, (client) => client.writeRegisters(100, regs), 2000)
         .then(() => {
             if (isHttp) node.send([{ payload: { ok: true, sent: regs }, req: msg.req, res: msg.res }, null]);
-            else node.send([null, { payload: 'Command sent: code ' + regs[0] + ', param ' + regs[1] + ', target ' + regs[2] }]);
+            else node.send([null, { topic: 'cmdResult', ok: true, payload: what + ' handed to the gateway for broadcast.' }]);
         })
         .catch((err) => {
             if (isHttp) node.send([{ statusCode: 503, payload: { ok: false, error: err.message }, req: msg.req, res: msg.res }, null]);
-            else node.send([null, { payload: 'Command failed: ' + err.message }]);
+            else node.send([null, { topic: 'cmdResult', ok: false, payload: what + ' NOT sent: the gateway did not answer (' + err.message + ').' }]);
         });
     return null;
 }), 2, 4);
 wire(fnCmd, fnWrite, 0);
 wire(fnWrite, notif, 1);
+wire(fnWrite, tpl.controls, 1);
+
+// ------------------------------------------------------------------ History & Reports: SQLite queries for a time range
+const fnReport = func('Report queries', body(function () {
+    const RANGE = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, all: null };
+    const BUCKET = { '1h': 60e3, '6h': 300e3, '24h': 900e3, '7d': 3 * 3600e3, all: 3600e3 };
+    const r = (msg.payload && msg.payload.range) || '1h';
+    if (!Object.prototype.hasOwnProperty.call(RANGE, r)) return null;
+    const now = Date.now();
+    const since = RANGE[r] === null ? 0 : Math.floor(now - RANGE[r]);
+    const b = BUCKET[r];
+    const id = now + '-' + Math.random().toString(36).slice(2, 8);
+    const reqs = flow.get('reports') || {};
+    for (const k of Object.keys(reqs)) if (now - reqs[k].ts > 30000) delete reqs[k];
+    reqs[id] = { range: r, bucket: b, parts: {}, ts: now };
+    flow.set('reports', reqs);
+    const q = (part, sql) => ({ topic: sql, reqId: id, part });
+    return [[
+        q('totals', 'SELECT COUNT(*) AS rows, MIN(ts) AS first, MAX(ts) AS last FROM telemetry WHERE ts >= ' + since),
+        q('byType', 'SELECT type, severity, COUNT(*) AS n FROM alarms WHERE ts >= ' + since + ' GROUP BY type, severity ORDER BY n DESC'),
+        q('alarms', 'SELECT id, ts, vehicle_id, type, severity, acked, ack_ts, cleared_ts FROM alarms WHERE ts >= ' + since + ' ORDER BY id DESC LIMIT 200'),
+        q('trend', 'SELECT vehicle_id, (ts / ' + b + ') * ' + b + ' AS t, AVG(speed_kmh) AS speed, MIN(distance) AS dist, ' +
+            'AVG(CASE WHEN rssi != 0 THEN pdr END) AS pdr, AVG(CASE WHEN rssi != 0 THEN rssi END) AS rssi ' +
+            'FROM telemetry WHERE ts >= ' + since + ' GROUP BY vehicle_id, t ORDER BY t')
+    ]];
+}), 1, 7);
+const dbReport = dbNode('DB report query', 'msg.topic', '', 8);
+const fnReportJoin = func('Report collect', body(function () {
+    const reqs = flow.get('reports') || {};
+    const r = reqs[msg.reqId];
+    if (!r) return null;
+    r.parts[msg.part] = Array.isArray(msg.payload) ? msg.payload : [];
+    if (Object.keys(r.parts).length < 4) { flow.set('reports', reqs); return null; }
+    delete reqs[msg.reqId];
+    flow.set('reports', reqs);
+    const LABEL = { 60000: 'minute', 300000: '5 minutes', 900000: '15 minutes', 3600000: 'hour', 10800000: '3 hours' };
+    return {
+        topic: 'v2v/report',
+        payload: { range: r.range, bucketLabel: LABEL[r.bucket] || 'interval', totals: r.parts.totals[0] || {}, byType: r.parts.byType, alarms: r.parts.alarms, trend: r.parts.trend }
+    };
+}), 1, 9);
+wire(fnUi, fnReport, 2);
+wire(fnReport, dbReport);
+wire(dbReport, fnReportJoin);
+wire(fnReportJoin, tpl.history);
+
+// SQLite errors: remembered for the System Status panel; a failed report query is answered with an error.
+const catchDb = add('catch-db', 'catch', { name: 'SQLite errors', scope: null, uncaught: false }, 1, 7);
+const fnDbErr = func('DB error', body(function () {
+    const text = (msg.error && msg.error.message) || 'SQLite error';
+    flow.set('dbErr', { ts: Date.now(), msg: text });
+    if (msg.reqId) {
+        const reqs = flow.get('reports') || {};
+        delete reqs[msg.reqId];
+        flow.set('reports', reqs);
+        return { topic: 'v2v/report', payload: { error: text } };
+    }
+    return null;
+}), 1, 8);
+wire(catchDb, fnDbErr);
+wire(fnDbErr, tpl.history);
 
 // ------------------------------------------------------------------ HTTP endpoints
 const httpRes = add('http-res', 'http response', { name: 'HTTP reply', statusCode: '', headers: {} }, 0, 7);
@@ -543,6 +817,9 @@ wire(fnExpReq, dbExport, 0);
 wire(fnExpReq, httpRes, 1);
 wire(dbExport, fnCsv);
 wire(fnCsv, httpRes);
+
+// catch node scope = every SQLite node (set after all DB nodes exist)
+catchDb.scope = dbNodes.map((n) => n.id);
 
 // ------------------------------------------------------------------ write flows.json
 const out = path.join(DIR, 'flows.json');

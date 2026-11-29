@@ -3,8 +3,8 @@
 const path = require('path');
 
 // Environment-driven configuration (visible to function nodes through env.get(...)).
-process.env.V2V_SOURCE = (process.env.V2V_SOURCE || 'SIM').toUpperCase(); // SIM | GATEWAY
-process.env.V2V_PORT = process.env.V2V_PORT || 'COM3';                  // serial port for GATEWAY
+process.env.V2V_SOURCE = (process.env.V2V_SOURCE || 'GATEWAY').toUpperCase(); // GATEWAY (default) | SIM
+process.env.V2V_PORT = process.env.V2V_PORT || '';                      // serial port for GATEWAY (set by start_scada)
 process.env.V2V_DB = process.env.V2V_DB || path.join(__dirname, '..', 'historian', 'v2v.db');
 
 module.exports = {

@@ -1,45 +1,55 @@
 # V2V SCADA (Node-RED)
 
-Operator station for the V2V system: live map, telemetry, V2V link quality, alarm console with
-SQLite history, and a command panel. It polls the gateway over Modbus RTU (or the simulator over
-Modbus TCP) every 250 ms.
+Monitoring and visualisation for the **V2V Communication System for Indian Roads**: live overview,
+map, vehicle data, V2V link quality, safety alarms with SQLite history, commands to vehicles, and an
+About & Features page with the honest status of each feature. It polls the gateway over Modbus RTU
+(or the simulator over Modbus TCP) every 250 ms.
+
+## Quick demo (one click, Windows)
+Double-click `scada\start_demo.bat`. It starts the gateway simulator in its own window, starts the
+SCADA, and opens http://localhost:1880/dashboard after about 10 s. Keep both windows open.
+"Refused to connect" in the browser means the SCADA (Node-RED) is not running.
 
 ## Files
-- `start_scada.bat` / `start_scada.sh`: start Node-RED (defaults `V2V_SOURCE=SIM`, `V2V_PORT=COM3`).
+- `start_scada.bat` / `start_scada.sh`: start Node-RED. **Default = real gateway** (`start_scada.bat COMx`); `--sim` uses the PC simulator and starts it.
 - `node-red/settings.js`: userDir, env-driven config, `modbus-serial` exposed to function nodes.
 - `node-red/lib/v2v_modbus.js`: shared Modbus client (one connection, bus lock for poll and commands).
 - `node-red/build_flows.js`: generator for `node-red/flows.json`. Edit this, then run `node build_flows.js`.
+- `node-red/ui/`: the dashboard front end. `theme.css` = design system (dark/light tokens, cards, badges, tables, map markers); `shared.js` = code shared by every page (data intake, formatting, SVG charts, Leaflet map); `shell.vue` = sidebar + header; one `.vue` per page. Dashboard 2.0 templates do not support Vue mixins, so the generator merges `shared.js` into each page that declares `mixins: [V2V_SHARED]`, and replaces `V2V_CONFIG` with constants read from `firmware/v2v_obu/config.h`.
+- `start_demo.bat`: one-click demo (simulator + SCADA + browser).
 - `node-red/flows.json`: generated flow (tab "V2V SCADA").
 - `historian/schema.sql`: SQLite schema (also created automatically at start). Database: `historian/v2v.db`.
 
-## Start the simulator (test mode)
-From the project root:
+## Start the SCADA on the real gateway (default)
+OBU #2 (gateway firmware) connected over USB. Find its COM port, check it, then start:
 ```
-tools/.venv/Scripts/python.exe tools/gateway_sim.py --speedup 10
+tools\.venv\Scripts\python.exe tools\serial_log.py --list
+tools\.venv\Scripts\python.exe tools\modbus_probe.py --serial COM5 --count 10
+scada\start_scada.bat COM5
 ```
-It listens on 127.0.0.1:5020, unit 1.
-
-## Start the SCADA
-Windows: `scada\start_scada.bat` (set `V2V_SOURCE` first if not SIM).
-Git Bash: `scada/start_scada.sh`.
-
-## Switch to the real gateway (OBU #2 over USB)
-Set the source to GATEWAY and the COM port of the gateway's USB CDC port:
-```
-set V2V_SOURCE=GATEWAY
-set V2V_PORT=COM5
-scada\start_scada.bat
-```
+Git Bash: `scada/start_scada.sh COM5`. Without a port the launcher stops and lists the serial ports.
 Settings: RTU, 115200 8N1, slave ID 1, 500 ms timeout, holding registers 0-109 (poll) and 100-103 (commands).
+The header shows a green **LIVE** badge with the port.
 
+## Simulator (test mode)
+```
+scada\start_scada.bat --sim        (or double-click scada\start_demo.bat, which also opens the browser)
+```
+This starts `tools/gateway_sim.py` (127.0.0.1:5020, unit 1) in its own window. The header shows an orange **SIM** badge,
+also when a real gateway runs firmware `SIM_MODE`.
 ## Pages and endpoints (port 1880 by default; set `PORT` to change)
 | URL | Content |
 |---|---|
-| http://localhost:1880/dashboard/map | Map (worldmap iframe, markers V1/V2, red SOS, yellow hazards with report counts) |
-| http://localhost:1880/dashboard/telemetry | Per-vehicle gauges, chart, text values |
-| http://localhost:1880/dashboard/link | Distance, TTC, warning level, latency, counters, gateway status |
-| http://localhost:1880/dashboard/alarms | Active alarms, acknowledge, history (last 100), CSV links |
-| http://localhost:1880/dashboard/control | Hazard alert, clear SOS, buzzer test, ping, speed advisory, target |
+| http://localhost:1880/dashboard/overview | **Overview:** KPI cards (vehicles, V2V link, active alerts), live map with V2V link and distance, vehicle details, recent events, road safety status (SAFE / WARNING / CRITICAL / UNKNOWN), communication statistics, system status, quick actions |
+| http://localhost:1880/dashboard/map | Live Map: satellite / street / dark layers, rotating car markers, dashed V2V link with distance, hazards, SOS, legend, fit/follow, selected-vehicle panel |
+| http://localhost:1880/dashboard/vehicles | Vehicles: one panel per vehicle (GPS, IMU, battery, radio) with live speed and acceleration charts |
+| http://localhost:1880/dashboard/driver | Driver View: one-word warning, speed, distance (demo of an in-car display) |
+| http://localhost:1880/dashboard/alarms | Alarms & Events: active alarms with acknowledge, severity filter, event log |
+| http://localhost:1880/dashboard/communication | Communication: TX/RX, PDR, loss, latency, RSSI, SNR, CRC errors, live charts, ping, radio settings |
+| http://localhost:1880/dashboard/history | History & Reports: SQLite reports for 1 h / 6 h / 24 h / 7 days / all, trends, alarm records, CSV export |
+| http://localhost:1880/dashboard/controls | System Controls: target, hazard alert, clear SOS (with confirmation), buzzer test, ping, speed advisory, command log + ACK count |
+| http://localhost:1880/dashboard/settings | Settings: theme, compact sidebar, pop-ups, default map layer, driver vehicle; connection details; safety thresholds from config.h |
+| http://localhost:1880/dashboard/about | About: objectives, actual hardware, workflow, honest feature status |
 | http://localhost:1880/worldmap | Stand-alone map |
 | http://localhost:1880/v2v/status | JSON: source, gateway status, latest decoded frame, active alarms |
 | http://localhost:1880/v2v/command?code=4&param=0&target=1 | Send a command (code 1-5, param 0-65535, target 0-65535; target 0 = all) |

@@ -41,15 +41,16 @@ Run from the repository root (Git Bash). Use the commands exactly as written in 
 - [ ] Check that no other program uses that COM port (SCADA with GATEWAY source is the only user during the demo).
 - [ ] Historian cleared or moved aside, so that the demo's rows are easy to find. Move the old file: `move scada\historian\v2v.db scada\historian\v2v_before_demo.db` (only when SCADA is stopped). Note the time of the demo start.
 - [ ] Node-RED started with the right source:
-  - Outdoor: `set V2V_SOURCE=GATEWAY` and `set V2V_PORT=COM<n>` then `scada\start_scada.bat`.
-  - Indoor backup: `scada\start_scada.bat` (source SIM, Modbus TCP 127.0.0.1:5020), with the simulator running (see §4).
+  - Outdoor: `scada\start_scada.bat COM<n>` (real gateway is the default). The header must show the green **LIVE** badge.
+  - Indoor backup: `scada\start_scada.bat --sim` (starts the simulator too; Modbus TCP 127.0.0.1:5020). The header shows the orange **SIM** badge (see §4).
 - [ ] Browser tabs open (in this order, one window):
-  1. http://localhost:1880/dashboard/map
-  2. http://localhost:1880/dashboard/link
-  3. http://localhost:1880/dashboard/alarms
-  4. http://localhost:1880/dashboard/control
-  5. http://localhost:1880/v2v/status (JSON, for the examiner if asked)
-  6. Handout: `docs/viva_questions.md` (for you, not the examiner)
+  1. http://localhost:1880/dashboard/overview (Overview)
+  2. http://localhost:1880/dashboard/map (Live Map)
+  3. http://localhost:1880/dashboard/communication (V2V link: distance, TTC, warning, counters)
+  4. http://localhost:1880/dashboard/alarms (Alarms & Events)
+  5. http://localhost:1880/dashboard/controls (System Controls)
+  6. http://localhost:1880/v2v/status (JSON, for the examiner if asked)
+  7. Handout: `docs/viva_questions.md` (for you, not the examiner)
 - [ ] Phone stopwatch ready. Phone camera ready for the EEBL frame count (optional).
 - [ ] Printed copy of §5 (the fallback plan) and of the README §10 status table.
 - [ ] Speakers or buzzer audible from where the examiner stands.
@@ -66,16 +67,16 @@ Run from the repository root (Git Bash). Use the commands exactly as written in 
 
 **Say:** "This is a low-cost vehicle-to-vehicle safety prototype. Two vehicles exchange status messages over a 2.4 GHz LoRa radio. Each vehicle warns its driver of collisions, hard braking, crashes and rollovers. The second vehicle also reports to a SCADA station, which shows the vehicles on a map and logs alarms. It is an educational prototype, not a certified safety system."
 
-**Show:** the map page (dashboard/map). Both vehicle markers should be visible. Point at the gateway marker (V2) and the neighbour (V1).
+**Show:** the Live Map page (dashboard/map). Both vehicle markers should be visible. Point at the gateway marker (V2) and the neighbour (V1).
 
 ---
 
 ## 2. Live status (1:00–2:30)
 
-**Show:** dashboard/link.
+**Show:** dashboard/communication (the V2V link card at the top).
 
 - Distance between the two vehicles (metres, from GPS).
-- TTC (shows "none" when the vehicles are not closing).
+- TTC (shows "—" / "not closing in" when the vehicles are not closing).
 - PDR (packet delivery ratio) and RSSI (signal strength) for the neighbour.
 - Gateway counters: rx, tx, CRC errors. Point out the CRC error counter.
 
@@ -107,10 +108,9 @@ before the outdoor demo, to check the software chain.
 
 ### 4.1 SCADA and simulator only (no boards)
 
-1. Terminal 1 (repository root): `tools/.venv/Scripts/python.exe tools/gateway_sim.py --speedup 10`
+1. Repository root: `scada\start_scada.bat --sim` (or double-click `scada\start_demo.bat`). This starts the simulator in its own window and the SCADA; wait for "Server now running" (about 20–30 s). For a faster scenario: `set SIM_SPEEDUP=10` first.
    - The simulator plays a scripted scenario: vehicle 2 approaches vehicle 1 at 8 m/s, brakes to a stop 3 m behind it, and repeats. Every 90 s it raises a hazard; every 120 s it raises a crash on vehicle 1 (auto-cleared after 30 s); every 180 s it drops vehicle 1's link for 5 s.
-2. Terminal 2: `scada\start_scada.bat`. Wait for "Server now running" (about 20–30 s).
-3. Browser: dashboard/map, then dashboard/alarms.
+2. Browser: dashboard/overview, then dashboard/map and dashboard/alarms. The header shows the orange **SIM** badge.
 
 **Say:** "This is the same SCADA and the same register map as the real gateway. The vehicles come from a simulator, so this shows the software chain."
 
@@ -120,7 +120,7 @@ Use this if you want two real radios in the demo but no GPS:
 
 1. Compile and flash: `tools/.venv/Scripts/python.exe tools/flash.py --id 1 --sim` (vehicle 1, stationary) and `tools/.venv/Scripts/python.exe tools/flash.py --id 2 --gateway --sim` (vehicle 2, approaches).
 2. Before flashing: replace the placeholder coordinates in `firmware/v2v_obu/config.h` (`SIM_LAT0_PLACEHOLDER_E7` and `SIM_LON0_PLACEHOLDER_E7`) with the college coordinates × 10⁷, or accept the placeholders and say so.
-3. Start SCADA with `V2V_SOURCE=GATEWAY` and the gateway's COM port.
+3. Start SCADA with `scada\start_scada.bat COM<n>` (the gateway's port). The header shows **SIM** because the firmware reports SIM_MODE.
 4. Vehicle 2 approaches vehicle 1 in a loop (about 14 s approach, 10 s wait). Caution and Critical appear on vehicle 2 and on SCADA.
 
 **Limit to state:** SIM_MODE replaces only the GPS. Radio, IMU, alerts and SCADA are real. The approach and crash logic
@@ -152,7 +152,7 @@ Run this part only if the GPS shows a fix on both vehicles.
 - Expected on vehicle 2: SOS (fast red LED, buzzer pattern), the CRASH packet is sent three times and then every 1 s.
 - Expected on vehicle 1: the remote SOS pattern (red LED, three short beeps each second).
 - Expected on SCADA: **Crash / SOS** alarm (CRITICAL) with the position on the map (red marker).
-- Clear the SOS: hold the button on the affected board for 3 s, or send Clear SOS (code 3) from dashboard/control.
+- Clear the SOS: hold the button on the affected board for 3 s, or send Clear SOS (code 3) from dashboard/controls.
 
 **Say:** "The crash detector needs a stop within three seconds of the impact. A crash where the car keeps moving is not detected. This is one of the limitations."
 
@@ -176,9 +176,9 @@ Run this part only if the GPS shows a fix on both vehicles.
 
 ### 5.4 Commands (about 1 min)
 
-**Do:** on dashboard/control, press **Buzzer test (4)** targeting vehicle 1. Then press **Hazard alert (1)**.
+**Do:** on dashboard/controls, choose **Vehicle 1** as the target and press **Send** on **Buzzer test**. Then press **Send** on **Hazard alert**.
 
-- Expected: vehicle 1 buzzes, and the ACK counter on dashboard/link goes up by 1 for each command.
+- Expected: vehicle 1 buzzes, and the "ACKs received" counter in the Command log on dashboard/controls goes up by 1 for each command.
 
 **Say:** "Commands go from the SCADA to the gateway by Modbus write, then over the radio, and the target sends an acknowledgement."
 
@@ -193,7 +193,7 @@ Run this part only if the GPS shows a fix on both vehicles.
 
 ## 6. Closing and questions (8:30–10:00)
 
-**Show:** dashboard/alarms (the history of the run), and the export button (CSV) if asked for data.
+**Show:** dashboard/alarms (the event log of the run), then dashboard/history (SQLite report for the last hour, alarm records, and the **Alarms CSV** / **Telemetry CSV** buttons) if asked for data.
 
 **Say:** "This is what was built and tested in software. The field tests are in the test plan. The results so far are: [state only the results you have measured, using the values written on the rehearsal sheet]. The main limitations are: the crash detector needs a stop, the packets are not encrypted, and the GPS accuracy limits the collision warnings."
 

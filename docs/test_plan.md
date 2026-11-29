@@ -221,7 +221,7 @@ Pass criteria are those of §S14. The Phase 8 exit needs PASS for the Level-1 fe
 
 ### A14 SIM_MODE indoor demo
 - **Set-up:** build `--id 1 --sim` for OBU #1, and `--id 2 --gateway --sim` for OBU #2. Replace the placeholder coordinates first (`SIM_LAT0_PLACEHOLDER_E7` / `SIM_LON0_PLACEHOLDER_E7` in `config.h`); this is an open VERIFY item.
-- **Procedure:** run the simulator, then SCADA with `V2V_SOURCE=GATEWAY`. Check Definition-of-Done items 2-6 (§S3): the map shows both vehicles moving, Caution then Critical on B, hard-brake alert, crash SOS with location, hazard alert reaching A.
+- **Procedure:** start SCADA with `scada\start_scada.bat COM<n>` (OBU #2's port; the header must show **SIM** because the firmware reports SIM_MODE). Check Definition-of-Done items 2-6 (§S3): the map shows both vehicles moving, Caution then Critical on B, hard-brake alert, crash SOS with location, hazard alert reaching A.
 - **Before you run it:** I will check `firmware/v2v_obu/sim.cpp` for which DoD items the simulator actually exercises (for example, whether it simulates a hard brake), so the test is not run against items the simulator cannot produce.
 - **Data:** `data/a14_sim_notes.txt` with a checkmark per DoD item, and screenshots.
 - **Pass:** DoD items 2-6 work.
