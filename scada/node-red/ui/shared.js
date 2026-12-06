@@ -80,7 +80,8 @@
       })
       return window.$v2vML
     },
-    mlStyle () {
+    // buildingOpacity: the Driver View uses see-through buildings so a car is never hidden behind one
+    mlStyle (buildingOpacity = 0.92) {
       // road width in metres -> pixels at each zoom (512 px tiles, latitude of India ~17 N)
       const cls = (list) => ['match', ['get', 'class'], list, true, false]
       const major = ['motorway', 'trunk', 'primary']; const mid = ['secondary', 'tertiary']; const minor = ['minor', 'service', 'track', 'path', 'living_street', 'residential', 'unclassified', 'street']
@@ -102,7 +103,7 @@
           { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls(major.concat(mid, minor)), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#252f3a', 'line-width': w(14) } },
           { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls(['rail', 'transit']), paint: { 'line-color': '#3a4552', 'line-width': 1.5, 'line-dasharray': [3, 2] } },
           { id: 'lane', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 16, filter: cls(major.concat(mid)), paint: { 'line-color': '#d8b44a', 'line-width': 1.4, 'line-opacity': 0.8 } },
-          { id: 'building', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#223041', 60, '#3d5168'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.92 } },
+          { id: 'building', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#223041', 60, '#3d5168'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': buildingOpacity } },
           { id: 'road-name', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#93a7bb', 'text-halo-color': '#0d1620', 'text-halo-width': 1.5 } }
         ]
       }

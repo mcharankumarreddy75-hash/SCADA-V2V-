@@ -360,7 +360,7 @@ export default {
         if (this.$_dead || this.dmState === 'off') return
         let map
         try {
-          map = new ml.Map({ container: el, style: this.mlStyle(), center: [78.4867, 17.385], zoom: 17.5, pitch: 60, maxPitch: 72, interactive: false, attributionControl: { compact: true }, fadeDuration: 0 })
+          map = new ml.Map({ container: el, style: this.mlStyle(0.62), center: [78.4867, 17.385], zoom: 18.5, pitch: 58, maxPitch: 72, interactive: false, attributionControl: { compact: true }, fadeDuration: 0 })
         } catch (e) { clearTimeout(to); this.dmFail('the map needs WebGL (' + e.message + ')'); return }
         const D = { map, ml, marks: {}, anim: {}, cam: null, zone: { c: 0, w: 0 }, good: 0, why: '', last: performance.now(), dirty: true, settled: false }
         this.$_dm = D
@@ -413,14 +413,15 @@ export default {
       const map = this.$_dm.map
       map.addSource('dv', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       const k = (v) => ['==', ['get', 'k'], v]
-      // ground marks under the buildings, cars above them
+      // ground marks and cars under the buildings
       map.addLayer({ id: 'd-zone', type: 'fill', source: 'dv', filter: k('zone'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } }, 'building')
       map.addLayer({ id: 'd-edge', type: 'line', source: 'dv', filter: k('edge'), paint: { 'line-color': ['get', 'c'], 'line-opacity': ['get', 'o'], 'line-width': 2.5 } }, 'building')
       map.addLayer({ id: 'd-path', type: 'fill', source: 'dv', filter: k('path'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.5 } }, 'building')
       map.addLayer({ id: 'd-halo', type: 'fill', source: 'dv', filter: k('halo'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } }, 'building')
       map.addLayer({ id: 'd-arrow', type: 'fill', source: 'dv', filter: k('arrow'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.85 } }, 'building')
       map.addLayer({ id: 'd-sel', type: 'line', source: 'dv', filter: k('sel'), paint: { 'line-color': '#f5f7fa', 'line-width': 3 } }, 'building')
-      map.addLayer({ id: 'd-body', type: 'fill-extrusion', source: 'dv', filter: k('box'), paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } })
+      // cars are drawn before the see-through buildings: a car behind a building still shows through it
+      map.addLayer({ id: 'd-body', type: 'fill-extrusion', source: 'dv', filter: k('box'), paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } }, 'building')
     },
     // new data: every vehicle glides from where it is drawn now to its new GPS position
     dmTarget () {
@@ -540,13 +541,14 @@ export default {
       for (const c of (this.p3.ok ? this.p3.cars : [])) {
         const p = pos[String(c.id)]
         if (!p || String(c.id) === myKey) continue
-        const key = 'l' + c.id; want[key] = true
+        const behind = c.fwd < 0
+        const key = 'l' + c.id + (behind ? 'b' : 'a'); want[key] = true
         const txt = (c.v.anon ? 'Nearby' : 'V' + c.id) + ' · ' + (c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)) + ' m'
         const cl = 'dmx-lbl l-' + (cls[c.id] || 'safe')
         let mk = D.marks[key]
         if (!mk) {
           const el = document.createElement('div'); const b = document.createElement('div'); el.appendChild(b)
-          mk = new D.ml.Marker({ element: el, anchor: 'bottom', offset: [0, -26], pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([p.lon, p.lat]).addTo(D.map)
+          mk = new D.ml.Marker({ element: el, anchor: behind ? 'top' : 'bottom', offset: [0, behind ? 16 : -26], pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([p.lon, p.lat]).addTo(D.map)
           D.marks[key] = mk
         } else mk.setLngLat([p.lon, p.lat])
         const b = mk.getElement().firstChild
@@ -568,16 +570,20 @@ export default {
         const f = c.d > S.RANGE_M ? S.RANGE_M / c.d : 1
         fA = Math.max(fA, c.fwd * f); fB = Math.max(fB, -c.fwd * f); fS = Math.max(fS, Math.abs(c.right * f))
       }
-      // metres the view must span: the road ahead matters most; vehicles behind and beside only need to fit in
-      // the lower part of the screen (your car sits there)
-      const need = top ? (Math.max(fA, fB, fS * 0.7) + 10) * 2.2 : Math.max(fA * 1.1, fB * 1.6, fS * 2) + 20
-      const R = Math.max(40, Math.min(220, need)) * cam.zoom
+      // metres the view must span. Driver view: the road ahead for your warning time at your speed, the nearest
+      // traffic ahead (up to 80 m) and only close traffic behind (up to 25 m), so your car stays large.
+      // Vehicles farther away are still in the list below the view.
+      const me = this.mine
+      const sp = me && me.speed !== null && me.speed !== undefined ? me.speed / 3.6 : 0
+      const need = top ? (Math.max(fA, fB, fS * 0.7) + 10) * 2.2
+        : Math.max(sp * this.cfg.TTC_CAUTION_S * 1.1 + 12, Math.min(fA, 80) * 1.1 + 10, Math.min(fB, 25) * 1.8 + 10, Math.min(fS, 30) * 1.6 + 10)
+      const R = Math.max(26, Math.min(200, need)) * cam.zoom
       const el = this.$refs.dmap
       const H = Math.max(200, el ? el.clientHeight : 600)
       // MapLibre (512 px tiles): metres per pixel = 78271.517 x cos(lat) / 2^zoom
       const mpp = R / (H * (top ? 0.9 : 0.95))
       const zoom = Math.max(15, Math.min(20, Math.log2(78271.517 * Math.cos(ref.lat * rad) / mpp)))
-      const pitch = top ? 0 : 62
+      const pitch = top ? 0 : 58
       const bear = (ref.h - cam.yaw / rad + 360) % 360
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       const snap = !D.cam || reduce
@@ -585,9 +591,10 @@ export default {
       const c = D.cam || { lat: ref.lat, lon: ref.lon, b: bear, z: zoom, p: pitch }
       const before = [c.lat, c.lon, c.b, c.z, c.p]
       c.lat += (ref.lat - c.lat) * kk(8); c.lon += (ref.lon - c.lon) * kk(8)
-      // turn calmly with the road; small wiggles (under 3 deg) are ignored
+      // follow turns closely (the camera stays behind the car, over the road, not over the buildings beside it);
+      // wiggles under 2 deg are ignored
       const db = ((bear - c.b + 540) % 360) - 180
-      if (snap || Math.abs(db) > 3) c.b = (c.b + (db - Math.sign(db) * (snap ? 0 : 3)) * kk(2.2) + 360) % 360
+      if (snap || Math.abs(db) > 2) c.b = (c.b + (db - Math.sign(db) * (snap ? 0 : 2)) * kk(5) + 360) % 360
       c.z += (zoom - c.z) * kk(3); c.p += (pitch - c.p) * kk(4)
       D.settled = Math.abs(c.lat - before[0]) < 1e-7 && Math.abs(c.lon - before[1]) < 1e-7 && c.b === before[2] &&
         Math.abs(c.z - before[3]) < 0.002 && Math.abs(c.p - before[4]) < 0.05
