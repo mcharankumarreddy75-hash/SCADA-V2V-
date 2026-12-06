@@ -11,7 +11,8 @@
     "modbus-serial": "8.0.25",
     "node-red": "5.0.10",
     "node-red-contrib-web-worldmap": "5.9.2",
-    "node-red-node-sqlite": "2.0.1"
+    "node-red-node-sqlite": "2.0.1",
+    "three": "0.187.0"
   },
   "allowScripts": {
     "sqlite3@6.0.1": true,

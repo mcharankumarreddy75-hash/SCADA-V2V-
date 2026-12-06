@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080A0F">
+<meta name="color-scheme" content="dark">
+<title>Sign in · V2V SCADA</title>
+<meta name="description" content="V2V SCADA: monitoring for the 2.4 GHz LoRa vehicle-to-vehicle safety system for Indian roads.">
+<link rel="preload" href="/fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/landing.css">
+<script src="/landing.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to sign in</a>
+
+<div class="page">
+
+  <!-- ===== left: the project ===== -->
+  <section class="show" aria-labelledby="showH">
+    <a class="brand" href="/"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="10" fill="#36A9FF"/><path d="M9 27l2-5.4c.5-1.5 1.8-2.4 3.4-2.4h11.2c1.6 0 2.9.9 3.4 2.4L31 27v4a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-.6H13v.6a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z" fill="#06121f"/><path d="M15.5 13.2a6.4 6.4 0 0 1 9 0M12.6 10.2a10.6 10.6 0 0 1 14.8 0" stroke="#06121f" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span><b>V2V SCADA</b><small>Vehicle-to-Vehicle Communication System</small></span></a>
+    <div class="show-body">
+      <p class="eyebrow">Road safety for Indian roads</p>
+      <h2 id="showH">Cars that warn each other, even where there is no signal.</h2>
+      <figure class="film">
+        <div class="film-bar" aria-hidden="true"><span class="film-dot"></span>Project film<span class="film-len">1:00</span></div>
+        <video controls preload="metadata" playsinline poster="/media/v2v-project-film-poster.jpg" aria-describedby="filmCap" width="1280" height="720">
+          <source src="/media/v2v-project-film.mp4" type="video/mp4">
+          Your browser cannot play this video. <a href="/media/v2v-project-film.mp4">Download the project film (MP4)</a>.
+        </video>
+        <figcaption id="filmCap">How two on-board units warn their drivers, in 60 seconds. No sound; captions are on screen. Driver View scenes use simulated sample data.</figcaption>
+      </figure>
+      <dl class="spec">
+        <div><dt>Radio</dt><dd>2.4&nbsp;GHz LoRa</dd></div>
+        <div><dt>Broadcast</dt><dd>5 per second</dd></div>
+        <div><dt>Warnings</dt><dd>4&nbsp;s / 2&nbsp;s TTC</dd></div>
+        <div><dt>Network</dt><dd>None needed</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <div class="lane" aria-hidden="true"></div>
+
+  <!-- ===== right: sign in ===== -->
+  <main id="main" class="auth">
+    <a class="brand brand-m" href="/"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="10" fill="#36A9FF"/><path d="M9 27l2-5.4c.5-1.5 1.8-2.4 3.4-2.4h11.2c1.6 0 2.9.9 3.4 2.4L31 27v4a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-.6H13v.6a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z" fill="#06121f"/><path d="M15.5 13.2a6.4 6.4 0 0 1 9 0M12.6 10.2a10.6 10.6 0 0 1 14.8 0" stroke="#06121f" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span><b>V2V SCADA</b><small>Vehicle-to-Vehicle Communication System</small></span></a>
+  <div class="card" id="card">
+    <!-- already signed in -->
+    <section id="sessionBox" hidden aria-labelledby="sessH">
+      <header class="card-h">
+        <h1 id="sessH">Welcome Back, <span id="sessName"></span></h1>
+        <p class="muted">You are signed in.</p>
+      </header>
+      <div class="who">
+        <span class="avatar" id="sessInitials" aria-hidden="true"></span>
+        <div><b id="sessVehicle"></b><span class="muted">OBU unit <span id="sessObu"></span></span></div>
+      </div>
+      <a class="btn primary block" href="/dashboard/overview">Open My Dashboard</a>
+      <div class="row2">
+        <a class="btn ghost block" href="/dashboard/settings">Settings</a>
+        <button type="button" class="btn ghost block" id="logoutBtn">Sign Out</button>
+      </div>
+    </section>
+
+    <div id="authBox">
+      <p id="nextNote" class="notice info" hidden role="status">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+        <span>Your session has ended or you are not signed in. Sign in to continue.</span></p>
+
+      <!-- ===== sign in ===== -->
+      <form id="panelLogin" novalidate aria-labelledby="loginH">
+        <header class="card-h">
+          <h1 id="loginH">Welcome Back</h1>
+          <p class="muted">Sign in to access V2V SCADA</p>
+        </header>
+
+        <div class="field"><label for="lMobile">Mobile number</label>
+          <div class="ctl"><span class="pre" aria-hidden="true">+91</span>
+            <input id="lMobile" name="mobile" type="tel" inputmode="numeric" autocomplete="username" maxlength="14" placeholder="98765 43210…" required aria-describedby="lMobileErr"></div>
+          <p class="ferr" id="lMobileErr"></p></div>
+
+        <div class="field"><label for="lVehicle">Vehicle number</label>
+          <div class="ctl plate"><span class="plate-band" aria-hidden="true">IND</span><input id="lVehicle" name="vehicle" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="KA 01 AB 1234" required aria-describedby="lVehicleErr"></div>
+          <p class="ferr" id="lVehicleErr"></p></div>
+
+        <div class="field"><label for="lPassword">Password</label>
+          <div class="ctl"><input id="lPassword" name="password" type="password" autocomplete="current-password" required aria-describedby="lPasswordErr">
+            <button type="button" class="eye" aria-label="Show password" aria-pressed="false" data-for="lPassword">
+              <svg class="i-show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="i-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button></div>
+          <p class="ferr" id="lPasswordErr"></p></div>
+
+        <div class="row-opts">
+          <label class="check"><input type="checkbox" id="lRemember" name="remember" checked aria-describedby="rememberHint"><span>Remember me</span></label>
+          <span class="sr" id="rememberHint">Stay signed in after the browser closes and remember your mobile and vehicle number on this device.</span>
+          <button type="button" class="text-btn" id="forgotBtn" aria-expanded="false" aria-controls="forgotNote">Forgot password?</button>
+        </div>
+        <div id="forgotNote" class="notice" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <span>Password reset is not available in this prototype: the system sends no SMS or email. If you are still signed in on another device, change it under <b>Profile &amp; Settings</b>. Otherwise ask the SCADA operator for help.</span>
+        </div>
+
+        <div class="msg-err" role="alert"></div>
+        <div class="msg-ok" role="status"></div>
+        <button type="submit" class="btn primary block submit"><span class="spin" aria-hidden="true"></span>
+          <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="btn-l">Sign In</span><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+        <p class="alt">New to V2V SCADA? <a href="#register">Create an account</a></p>
+      </form>
+
+      <!-- ===== create account ===== -->
+      <form id="panelReg" hidden novalidate aria-labelledby="regH">
+        <header class="card-h">
+          <h1 id="regH">Create Account</h1>
+          <p class="muted">Register your vehicle and its on-board unit.</p>
+        </header>
+        <fieldset class="grp"><legend>Owner</legend>
+          <div class="field"><label for="rName">Full name</label>
+            <div class="ctl"><input id="rName" name="name" type="text" autocomplete="name" maxlength="60" required aria-describedby="rNameErr"></div>
+            <p class="ferr" id="rNameErr"></p></div>
+          <div class="field"><label for="rMobile">Mobile number <small>· your login ID</small></label>
+            <div class="ctl"><span class="pre" aria-hidden="true">+91</span>
+              <input id="rMobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="98765 43210…" required aria-describedby="rMobileErr"></div>
+            <p class="ferr" id="rMobileErr"></p></div>
+        </fieldset>
+
+        <fieldset class="grp"><legend>Vehicle</legend>
+          <div class="field"><label for="rVehicle">Vehicle number</label>
+            <div class="ctl plate"><span class="plate-band" aria-hidden="true">IND</span><input id="rVehicle" name="vehicle" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="KA 01 AB 1234" required aria-describedby="rVehicleErr"></div>
+            <p class="ferr" id="rVehicleErr"></p></div>
+          <div class="field" role="radiogroup" aria-labelledby="obuL" aria-describedby="rObuErr"><span class="lbl" id="obuL">On-board unit fitted</span>
+            <div class="choice">
+              <label><input type="radio" name="obuId" value="1"><span><b>Unit 1</b><small>vehicle unit</small></span></label>
+              <label><input type="radio" name="obuId" value="2"><span><b>Unit 2</b><small>vehicle + gateway</small></span></label>
+            </div>
+            <p class="ferr" id="rObuErr"></p></div>
+        </fieldset>
+
+        <fieldset class="grp"><legend>Emergency contacts</legend>
+          <p class="hint">If your vehicle detects a crash or rollover, these numbers get an in-app SOS message with your location.</p>
+          <div class="two">
+            <div class="field"><label for="rFam1">Family number 1</label>
+              <div class="ctl"><span class="pre" aria-hidden="true">+91</span><input id="rFam1" name="family1" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" required aria-describedby="rFam1Err"></div>
+              <p class="ferr" id="rFam1Err"></p></div>
+            <div class="field"><label for="rFam2">Family number 2 <small>· optional</small></label>
+              <div class="ctl"><span class="pre" aria-hidden="true">+91</span><input id="rFam2" name="family2" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" aria-describedby="rFam2Err"></div>
+              <p class="ferr" id="rFam2Err"></p></div>
+          </div>
+        </fieldset>
+
+        <fieldset class="grp"><legend>Security</legend>
+          <div class="field"><label for="rPassword">Password</label>
+            <div class="ctl"><input id="rPassword" name="password" type="password" autocomplete="new-password" minlength="8" required aria-describedby="pwHint rPasswordErr">
+              <button type="button" class="eye" aria-label="Show password" aria-pressed="false" data-for="rPassword">
+                <svg class="i-show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="i-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button></div>
+            <div class="meter" aria-hidden="true"><i id="pwBar"></i></div>
+            <p class="hint" id="pwHint">At least 8 characters. <span id="pwText"></span></p>
+            <p class="ferr" id="rPasswordErr"></p></div>
+        </fieldset>
+        <div class="msg-err" role="alert"></div>
+        <div class="msg-ok" role="status"></div>
+        <button type="submit" class="btn primary block submit"><span class="spin" aria-hidden="true"></span>
+          <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="btn-l">Create Account</span></button>
+        <p class="alt">Already registered? <a href="#signin">Sign in</a></p>
+      </form>
+    </div>
+  </div>
+
+  <nav class="links" aria-label="Other access">
+    <button type="button" class="link-btn" id="openInbox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 7l8 6 8-6"/></svg>Family SOS inbox</button>
+    <a class="link-btn" href="/v2v/api/operator" title="Full SCADA view. Opens only on the SCADA PC itself.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg>Operator console</a>
+  </nav>
+
+  <footer class="foot">
+    <p>V2V SCADA | Vehicle-to-Vehicle Communication System</p>
+    <p class="fine">Final-year project · educational prototype, not a certified safety device.</p>
+  </footer>
+  </main>
+</div>
+
+<dialog id="inbox" aria-labelledby="inboxH">
+  <div class="dlg-h">
+    <div><h2 id="inboxH">Family SOS inbox</h2>
+      <p class="muted">For family members of a registered driver.</p></div>
+    <button type="button" class="icon-btn" id="closeInbox" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <form id="inboxForm" novalidate>
+    <div class="two">
+      <div class="field"><label for="iMobile">Your mobile number</label>
+        <div class="ctl"><span class="pre" aria-hidden="true">+91</span><input id="iMobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" required aria-describedby="iMobileErr"></div>
+        <p class="ferr" id="iMobileErr"></p></div>
+      <div class="field"><label for="iVehicle">Their vehicle number</label>
+        <div class="ctl plate"><span class="plate-band" aria-hidden="true">IND</span><input id="iVehicle" name="vehicle" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="KA 01 AB 1234" required aria-describedby="iVehicleErr"></div>
+        <p class="ferr" id="iVehicleErr"></p></div>
+    </div>
+    <div class="msg-err" role="alert"></div>
+    <button type="submit" class="btn primary submit"><span class="spin" aria-hidden="true"></span><span class="btn-l">Show Messages</span></button>
+  </form>
+  <div id="inboxList" class="msgs" aria-live="polite"></div>
+</dialog>
+</body>
+</html>

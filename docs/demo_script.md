@@ -42,7 +42,7 @@ Run from the repository root (Git Bash). Use the commands exactly as written in 
 - [ ] Historian cleared or moved aside, so that the demo's rows are easy to find. Move the old file: `move scada\historian\v2v.db scada\historian\v2v_before_demo.db` (only when SCADA is stopped). Note the time of the demo start.
 - [ ] Node-RED started with the right source:
   - Outdoor: `scada\start_scada.bat COM<n>` (real gateway is the default). The header must show the green **LIVE** badge.
-  - Indoor backup: `scada\start_scada.bat --sim` (starts the simulator too; Modbus TCP 127.0.0.1:5020). The header shows the orange **SIM** badge (see §4).
+  - Indoor backup: same command with boards flashed in SIM_MODE (§4.2). The header shows the orange **SIM** badge.
 - [ ] Browser tabs open (in this order, one window):
   1. http://localhost:1880/dashboard/overview (Overview)
   2. http://localhost:1880/dashboard/map (Live Map)
@@ -106,13 +106,9 @@ Run from the repository root (Git Bash). Use the commands exactly as written in 
 Use this version if the boards do not power up, the GPS has no fix, or the sky view is blocked. It can also be used
 before the outdoor demo, to check the software chain.
 
-### 4.1 SCADA and simulator only (no boards)
+### 4.1 SCADA and simulator only (no boards): removed
 
-1. Repository root: `scada\start_scada.bat --sim` (or double-click `scada\start_demo.bat`). This starts the simulator in its own window and the SCADA; wait for "Server now running" (about 20–30 s). For a faster scenario: `set SIM_SPEEDUP=10` first.
-   - The simulator plays a scripted scenario: vehicle 2 approaches vehicle 1 at 8 m/s, brakes to a stop 3 m behind it, and repeats. Every 90 s it raises a hazard; every 120 s it raises a crash on vehicle 1 (auto-cleared after 30 s); every 180 s it drops vehicle 1's link for 5 s.
-2. Browser: dashboard/overview, then dashboard/map and dashboard/alarms. The header shows the orange **SIM** badge.
-
-**Say:** "This is the same SCADA and the same register map as the real gateway. The vehicles come from a simulator, so this shows the software chain."
+The SCADA now runs on live hardware only (decision 2026-12-04). Use §4.2 for an indoor demo.
 
 ### 4.2 Two boards in simulation mode (SIM_MODE)
 
@@ -206,7 +202,7 @@ Run this part only if the GPS shows a fix on both vehicles.
 | Problem | Quick action |
 |---|---|
 | A board does not boot or the radio fails | The red LED blinks at 5 Hz when the radio fails at boot. Switch to the indoor backup (§4) and say so. |
-| No GPS fix after 5 min outdoors | Use the SIM build (§4.2) or the simulator (§4.1). State that the GPS has no fix. |
+| No GPS fix after 5 min outdoors | Use the SIM build (§4.2). State that the GPS has no fix. |
 | SCADA shows no data from the gateway | Check the COM port (`serial_log.py --list`), that the source is GATEWAY, and that no other program has the port open. Restart SCADA. |
 | SCADA page does not load | Wait 30 s after the banner. If it still fails, check that port 1880 is free, then restart. |
 | A command does not reach the vehicle | Repeat once. Show the ACK counter. Explain that the ACK counter is the evidence; if it does not change, the link is down. |

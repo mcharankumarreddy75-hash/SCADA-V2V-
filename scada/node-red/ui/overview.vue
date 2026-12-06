@@ -11,7 +11,7 @@
         <div class="vx-kpi-ic"><v-icon icon="mdi-car-side" size="30"></v-icon></div>
         <div class="vx-kpi-main">
           <div class="vx-kpi-top">
-            <span class="vx-kpi-t">Vehicle {{ v.id }}</span>
+            <span class="vx-kpi-t" :title="isOwner ? 'My vehicle' : ''">{{ isOwner ? me.vehicle : (v.v ? vName(v.v) : 'Vehicle ' + v.id) }}</span>
             <span class="vx-badge" :class="v.v && v.v.online && online ? 's-ok' : (v.v ? 's-crit' : 's-unk')">{{ v.v ? (v.v.online && online ? 'Online' : 'Offline') : 'Not heard' }}</span>
           </div>
           <template v-if="v.v">
@@ -20,6 +20,20 @@
               <span :class="v.v.gpsValid ? '' : 't-warn'"><v-icon icon="mdi-crosshairs-gps" size="14"></v-icon> {{ v.v.gpsValid ? 'GPS ' + v.v.sats + ' sats' : 'No GPS fix' }}</span></div>
           </template>
           <div v-else class="vx-kpi-s">No messages from this vehicle yet</div>
+        </div>
+      </div>
+
+      <!-- owners: nearby vehicles (no details; click a row to see the registration number) -->
+      <div v-if="isOwner" class="vx-card c3 ovx-near">
+        <div class="vx-card-h" style="padding-bottom:6px"><v-icon icon="mdi-car-multiple"></v-icon>Nearby vehicles<div class="vx-right vx-faint">{{ nearby.length }} in range</div></div>
+        <div class="vx-card-b" style="padding-top:0">
+          <div v-if="!nearby.length" class="vx-faint" style="font-size:13px;padding:6px 0">No other vehicle heard over the V2V radio.</div>
+          <button v-for="v in nearby" :key="'n' + v.id" class="ovx-near-row" :class="v.cls" :aria-expanded="!!plateShown[v.id]" @click="revealPlate(v.id)">
+            <span class="vx-dot" :style="{ background: vHex(v.id) }"></span>
+            <span class="ovx-near-t">{{ plateShown[v.id] ? plateOf(v.v) : 'Nearby vehicle' }}<small>{{ v.state }}</small></span>
+            <b class="vx-num">{{ v.d }}</b>
+          </button>
+          <div v-if="nearby.length" class="vx-faint" style="font-size:12px;margin-top:6px">Click a vehicle to see its number.</div>
         </div>
       </div>
 
@@ -61,7 +75,7 @@
           <div class="vx-map ovx-map">
             <div ref="map" style="position:absolute;inset:0"></div>
             <div class="vx-map-over" style="right:10px;top:10px">
-              <div v-for="v in vs" :key="'lg' + v.id" class="ovx-lg"><span class="vx-dot" :style="{ background: vColor(v.id) }"></span>Vehicle {{ v.id }}</div>
+              <div v-for="v in vs" :key="'lg' + v.id" class="ovx-lg"><span class="vx-dot" :style="{ background: vColor(v.id) }"></span>{{ vName(v) }}</div>
               <div class="ovx-lg"><span class="ovx-dash"></span>V2V link</div>
             </div>
             <button class="vx-btn sm ovx-fit" @click="mapFit" title="Zoom to show all vehicles"><v-icon icon="mdi-fit-to-screen-outline" size="16"></v-icon>Fit vehicles</button>
@@ -77,7 +91,7 @@
           <div v-if="!vs.length" class="vx-empty"><v-icon icon="mdi-car-off" size="30"></v-icon>{{ m ? 'No vehicle data yet' : 'Loading…' }}</div>
           <template v-else>
             <div class="vx-seg" style="margin-bottom:12px">
-              <button v-for="v in vs" :key="'t' + v.id" :class="{ on: sel && sel.id === v.id }" @click="selId = v.id">Vehicle {{ v.id }}</button>
+              <button v-for="v in ownVs" :key="'t' + v.id" :class="{ on: sel && sel.id === v.id }" @click="selId = v.id">{{ v.mine ? 'My vehicle' : vName(v) }}</button>
             </div>
             <div v-if="sel" class="vx-kv">
               <div><v-icon icon="mdi-lan-connect" size="16"></v-icon>Status</div><div><span class="vx-badge" :class="sel.online && online ? 's-ok' : 's-crit'">{{ sel.online && online ? 'Online' : 'Offline' }}</span></div>
@@ -126,7 +140,7 @@
       </div>
 
       <div class="vx-card c4">
-        <div class="vx-card-h"><v-icon icon="mdi-signal-cellular-3"></v-icon>Communication Statistics<div class="vx-right"><button class="vx-link" @click="go('/communication')">Details →</button></div></div>
+        <div class="vx-card-h"><v-icon icon="mdi-signal-cellular-3"></v-icon>Communication Statistics<div class="vx-right"><button v-if="!isOwner" class="vx-link" @click="go('/communication')">Details →</button></div></div>
         <div class="vx-card-b ovx-comm">
           <div class="ovx-ring">
             <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" class="ovx-ring-bg"></circle>
@@ -137,7 +151,7 @@
             <div><span class="vx-dot d-info"></span>Packets sent</div><div>{{ gw ? gw.tx : '—' }}</div>
             <div><span class="vx-dot d-ok"></span>Packets received</div><div>{{ gw ? gw.rx : '—' }}</div>
             <div><span class="vx-dot d-warn"></span>Packet loss</div><div>{{ link ? fx(100 - link.pdr, 1, '%') : '—' }}</div>
-            <div><span class="vx-dot" style="background:#a855f7"></span><span class="vx-tip" data-tip="Half of the last PING round trip. Send a Ping from System Controls to measure it.">Latency</span></div><div>{{ link && link.latency !== null ? fx(link.latency, 0, ' ms') : 'not measured' }}</div>
+            <div><span class="vx-dot" style="background:#b48cf2"></span><span class="vx-tip" data-tip="Half of the last PING round trip. Send a Ping from System Controls to measure it.">Latency</span></div><div>{{ link && link.latency !== null ? fx(link.latency, 0, ' ms') : 'not measured' }}</div>
           </div>
         </div>
         <div class="vx-card-b" style="padding-top:0">
@@ -161,7 +175,7 @@
               <span class="vx-badge" :class="'s-' + stCls(s.state)" :title="s.tip || ''">{{ s.text }}</span>
             </div>
           </div>
-          <div class="ovx-quick">
+          <div v-if="!isOwner" class="ovx-quick">
             <button class="vx-btn sm" :disabled="!online" @click="cmd('ping')"><v-icon icon="mdi-timer-outline" size="16"></v-icon>Ping</button>
             <button class="vx-btn sm" :disabled="!online" @click="cmd('hazard')"><v-icon icon="mdi-alert" size="16"></v-icon>Hazard alert</button>
             <button class="vx-btn sm" @click="go('/controls')"><v-icon icon="mdi-tune-variant" size="16"></v-icon>All controls</button>
@@ -178,12 +192,20 @@ export default {
   mixins: [V2V_SHARED],
   data () { return { sent: '' } },
   mounted () { this.mapInit(this.$refs.map) },
-  watch: { m () { this.mapUpdate(); if (!this.selId && this.vs.length) this.selId = this.vs[0].id } },
+  watch: { m () { this.mapUpdate(); if (!this.selId && this.vs.length) this.selId = (this.ownVs[0] || this.vs[0]).id } },
   computed: {
     gw () { return this.m && this.m.gateway },
     link () { return this.m && this.m.link },
-    sel () { return this.vs.find((v) => v.id === this.selId) || this.vs[0] || null },
+    sel () { return this.ownVs.find((v) => v.id === this.selId) || this.ownVs[0] || null },
+    nearby () {
+      return this.vs.filter((v) => v.anon && v.online).map((v) => {
+        const d = this.distTo(v)
+        const alert = v.crash || v.rollover ? 'SOS' : (v.warn === 2 ? 'Collision risk' : (v.hardBrake ? 'Braking hard' : (v.warn === 1 ? 'Closing in' : '')))
+        return { id: v.id, v, d: d === null || d === undefined ? '—' : Math.round(d) + ' m', state: alert || (v.gpsValid ? v.dir : 'no GPS fix'), cls: alert ? (v.crash || v.rollover || v.warn === 2 ? 'crit' : 'warn') : '' }
+      })
+    },
     kpiVehicles () {
+      if (this.isOwner) return [{ id: this.me.obuId, key: this.me.obuId, v: this.ownVs[0] || null }]
       const ids = [1, 2]
       for (const v of this.vs) if (!ids.includes(v.id)) ids.push(v.id)
       return ids.slice(0, 2).map((id) => ({ id, key: id, v: this.vs.find((x) => x.id === id) || null }))
@@ -222,13 +244,13 @@ export default {
 .ovx-mapcard { display: flex; flex-direction: column; }
 .ovx-mapcard .vx-card-b { flex: 1; }
 .ovx-map { height: 100%; min-height: 420px; }
-.ovx-fit { position: absolute; z-index: 500; right: 10px; bottom: 24px; background: var(--hdr-bg); backdrop-filter: blur(8px); }
+.ovx-fit { position: absolute; z-index: 500; right: 10px; bottom: 24px; background: var(--panel); }
 .ovx-lg { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-weight: 600; }
-.ovx-dash { width: 18px; border-top: 3px dashed #22d3ee; }
+.ovx-dash { width: 18px; border-top: 3px dashed #8ab4f8; }
 .ovx-sens { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .ovx-events { max-height: 430px; overflow: auto; }
 .ovx-sf { display: flex; gap: 18px; align-items: center; }
-.ovx-sf-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 4px solid var(--sc); color: var(--sc); box-shadow: 0 0 22px color-mix(in srgb, var(--sc) 45%, transparent); background: color-mix(in srgb, var(--sc) 10%, transparent); }
+.ovx-sf-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 4px solid var(--sc); color: var(--sc); background: color-mix(in srgb, var(--sc) 10%, transparent); }
 .ovx-safety { --sc: var(--unk); }
 .sf-safe { --sc: var(--ok); } .sf-warning { --sc: var(--warn); } .sf-critical { --sc: var(--crit); } .sf-unknown { --sc: var(--unk); }
 .sf-critical { border-color: color-mix(in srgb, var(--crit) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--crit) 35%, transparent), var(--shadow); }
@@ -248,4 +270,10 @@ export default {
 .ovx-sys-row:last-child { border-bottom: 0; }
 .ovx-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 @media (max-width: 1280px) { .ovx-map { min-height: 360px; } }
+.ovx-near-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; margin: 0 0 4px; border: 1px solid var(--border); border-radius: var(--r, 4px); background: var(--panel2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ovx-near-row:hover { border-color: var(--accent); }
+.ovx-near-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ovx-near-row.warn { background: var(--warn-bg); } .ovx-near-row.crit { background: var(--crit-bg); }
+.ovx-near-t { flex: 1; min-width: 0; font-weight: 600; font-size: 13.5px; }
+.ovx-near-t small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
 </style>

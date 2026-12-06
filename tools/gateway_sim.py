@@ -2,17 +2,21 @@
 
 Usage:
     tools/.venv/Scripts/python.exe tools/gateway_sim.py [--host 127.0.0.1] [--port 5020]
-        [--lat0 17.3850] [--lon0 78.4867] [--speedup 1.0] [--seconds N]
+        [--lat0 LAT --lon0 LON] [--speedup 1.0] [--seconds N]
 
-Scenario (spec S10.6 / S11): vehicle 1 (slot 1) is stationary at lat0/lon0, heading 90.
-Vehicle 2 (gateway, slot 0) starts 120 m west, heading 90, 8 m/s, brakes to a stop
+Scenario (spec S10.6 / S11): vehicle 1 (slot 1) is stationary on the road.
+Vehicle 2 (gateway, slot 0) starts 120 m behind it in the same lane, 8 m/s, brakes to a stop
 3 m behind vehicle 1, waits 10 s and then restarts from the start position.
+
+Road: by default both vehicles follow the eastbound carriageway centreline of Koti Women's
+College Road, Hyderabad (OpenStreetMap way 1288030781), so on the satellite map they stay on
+the road and the heading follows its bends. Passing --lat0/--lon0 replaces this with a straight
+eastbound line through that point (vehicle 1 at lat0/lon0), e.g. for the college test road.
 
 Pymodbus API used (pymodbus 3.16.2): SimDevice + SimData (pymodbus.simulator),
 ModbusTcpServer(device, address=(host, port)) whose .context is a SimCore; the
 background task reads/writes registers through SimCore.async_getValues/async_setValues.
 
-PLACEHOLDER coordinates (17.3850, 78.4867) - replace with the college coordinates.
 """
 
 import argparse
@@ -31,6 +35,9 @@ SIM_UNIT_ID = 1
 TICK_S = 0.1                 # 10 Hz register update
 EARTH_R = 6371000.0
 M_PER_DEG_LAT = 111320.0
+
+PLACEHOLDER_LAT0 = 17.3850   # used only when one of --lat0/--lon0 is given without the other
+PLACEHOLDER_LON0 = 78.4867
 
 GATEWAY_VID = 2              # vehicle 2 = gateway = slot 0
 NEIGHBOUR_VID = 1            # vehicle 1 = slot 1
@@ -51,6 +58,15 @@ LOSS_RAMP_S = 1.0              # AGE_MS ramps up over this time before the slot 
 LOSS_LEN_S = 5.0
 BATTERY_PERIOD_S = 3600.0
 
+# Eastbound carriageway centreline, west -> east (OSM way 1288030781, (c) OpenStreetMap contributors).
+DEFAULT_ROUTE = [
+    (17.3850401, 78.4846832), (17.3849927, 78.4852963), (17.3849388, 78.4859616),
+    (17.3848708, 78.4868723), (17.3848645, 78.4870524), (17.3848655, 78.4871903),
+    (17.3848696, 78.4873149), (17.3848720, 78.4873792), (17.3848703, 78.4874966),
+    (17.3848714, 78.4876389),
+]
+V1_ROUTE_S = 175.0           # vehicle 1 stands this far along DEFAULT_ROUTE (needs >= 120 m behind it)
+
 
 def haversine_m(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -65,11 +81,47 @@ def ts():
     return time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t * 1000) % 1000:03d}"
 
 
+class Route:
+    """Polyline in local metres (equirectangular, fine over a few hundred metres)."""
+
+    def __init__(self, pts):
+        self.k_lon = M_PER_DEG_LAT * math.cos(math.radians(pts[0][0]))
+        self.pts = pts
+        self.xy = [((lon - pts[0][1]) * self.k_lon, (lat - pts[0][0]) * M_PER_DEG_LAT) for lat, lon in pts]
+        self.cum = [0.0]
+        for (x0, y0), (x1, y1) in zip(self.xy, self.xy[1:]):
+            self.cum.append(self.cum[-1] + math.hypot(x1 - x0, y1 - y0))
+        self.length = self.cum[-1]
+
+    def at(self, s):
+        """(lat, lon, heading_deg) at arc length s (clamped to the route)."""
+        s = max(0.0, min(self.length, s))
+        i = 0
+        while i < len(self.cum) - 2 and self.cum[i + 1] < s:
+            i += 1
+        (x0, y0), (x1, y1) = self.xy[i], self.xy[i + 1]
+        seg = self.cum[i + 1] - self.cum[i]
+        f = (s - self.cum[i]) / seg if seg > 0 else 0.0
+        x, y = x0 + f * (x1 - x0), y0 + f * (y1 - y0)
+        heading = (math.degrees(math.atan2(x1 - x0, y1 - y0)) + 360.0) % 360.0
+        return self.pts[0][0] + y / M_PER_DEG_LAT, self.pts[0][1] + x / self.k_lon, heading
+
+
+def make_route(lat0, lon0, custom):
+    """Return (route, arc length of vehicle 1 on it)."""
+    if not custom:
+        return Route(DEFAULT_ROUTE), V1_ROUTE_S
+    dlon = 1.0 / (M_PER_DEG_LAT * math.cos(math.radians(lat0)))
+    back = -V2_START_X + 20.0
+    return Route([(lat0, lon0 - back * dlon), (lat0, lon0 + 30.0 * dlon)]), back
+
+
 class Sim:
     """All simulated state. Physics and events advance by sim-time dt."""
 
-    def __init__(self, lat0, lon0, rng):
+    def __init__(self, lat0, lon0, rng, custom_pos=False):
         self.lat0, self.lon0 = lat0, lon0
+        self.route, self.v1_s = make_route(lat0, lon0, custom_pos)
         self.rng = rng
         self.t = 0.0                    # sim seconds since start
         # vehicle 2 (gateway) kinematics
@@ -155,9 +207,16 @@ class Sim:
         return int(round(100 - 80 * frac))
 
     def positions(self):
-        """Return ((lat1, lon1), (lat2, lon2)) for vehicle 1 and vehicle 2."""
-        dlon = self.v2_x / (M_PER_DEG_LAT * math.cos(math.radians(self.lat0)))
-        return (self.lat0, self.lon0), (self.lat0, self.lon0 + dlon)
+        """Return ((lat1, lon1), (lat2, lon2)) for vehicle 1 and vehicle 2 (on the route)."""
+        lat1, lon1, _ = self.route.at(self.v1_s)
+        lat2, lon2, _ = self.route.at(self.v1_s + self.v2_x)
+        return (lat1, lon1), (lat2, lon2)
+
+    def headings_cdeg(self):
+        """Return (vehicle 1, vehicle 2) heading in centidegrees, following the road."""
+        h1 = self.route.at(self.v1_s)[2]
+        h2 = self.route.at(self.v1_s + self.v2_x)[2]
+        return int(round(h1 * 100)) % 36000, int(round(h2 * 100)) % 36000
 
     def neighbour_visible(self):
         return not self.loss_active
@@ -187,6 +246,7 @@ def build_registers(sim, prev):
     rng = sim.rng
     t = sim.t
     (lat1, lon1), (lat2, lon2) = sim.positions()
+    hdg1, hdg2 = sim.headings_cdeg()
     d, ttc, warn2 = sim.compute()
     neighbour_present = sim.neighbour_visible()
     if not neighbour_present:
@@ -231,7 +291,7 @@ def build_registers(sim, prev):
     slot0 = {
         "id": GATEWAY_VID, "lat": lat2, "lon": lon2,
         "speed_cms": int(round(sim.v2_v * 100)),
-        "heading_cdeg": 9000,
+        "heading_cdeg": hdg2,
         "accel_cms2": int(round(sim.v2_accel * 100)),
         "roll": 0 if sim.v2_phase != "brake" else -2,
         "pitch": 0 if sim.v2_phase != "brake" else -3,
@@ -260,7 +320,7 @@ def build_registers(sim, prev):
             age = rng.randint(50, 150)
         slot1 = {
             "id": NEIGHBOUR_VID, "lat": lat1, "lon": lon1,
-            "speed_cms": 0, "heading_cdeg": 9000, "accel_cms2": 0,
+            "speed_cms": 0, "heading_cdeg": hdg1, "accel_cms2": 0,
             "roll": int(round(jitter(1.0))),
             "pitch": int(round(jitter(1.0))),
             "flags": f1, "battery": batt,
@@ -332,7 +392,13 @@ async def tick_loop(core, sim, speedup, stop_event):
 
 async def run(args):
     rng = random.Random(args.seed)
-    sim = Sim(args.lat0, args.lon0, rng)
+    custom = args.lat0 is not None or args.lon0 is not None
+    if custom:
+        args.lat0 = PLACEHOLDER_LAT0 if args.lat0 is None else args.lat0
+        args.lon0 = PLACEHOLDER_LON0 if args.lon0 is None else args.lon0
+    sim = Sim(args.lat0, args.lon0, rng, custom_pos=custom)
+    (vlat, vlon), _ = sim.positions()
+    where = "straight road through lat0/lon0" if custom else "Koti Women's College Road (OSM)"
     device = SimDevice(
         id=SIM_UNIT_ID,
         simdata=SimData(address=0, count=m.NUM_REGS, values=0, datatype=DataType.REGISTERS),
@@ -341,7 +407,7 @@ async def run(args):
     core = server.context
     stop_event = asyncio.Event()
     print(f"[{ts()}] gateway_sim listening on {args.host}:{args.port} unit={SIM_UNIT_ID} "
-          f"speedup={args.speedup} lat0={args.lat0} lon0={args.lon0} (placeholder coordinates)",
+          f"speedup={args.speedup} vehicle1=({vlat:.6f}, {vlon:.6f}) on {where}",
           flush=True)
 
     # seed the register image before the first request
@@ -369,10 +435,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="V2V gateway Modbus TCP simulator (unit 1, 127.0.0.1:5020)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=5020)
-    p.add_argument("--lat0", type=float, default=17.3850,
-                   help="placeholder - replace with college coordinates")
-    p.add_argument("--lon0", type=float, default=78.4867,
-                   help="placeholder - replace with college coordinates")
+    p.add_argument("--lat0", type=float, default=None,
+                   help="vehicle 1 latitude on a straight east-west road (default: built-in road route)")
+    p.add_argument("--lon0", type=float, default=None,
+                   help="vehicle 1 longitude on a straight east-west road (default: built-in road route)")
     p.add_argument("--speedup", type=float, default=1.0, help="simulation time multiplier")
     p.add_argument("--seconds", type=float, default=0.0, help="auto-exit after N wall seconds (0 = run forever)")
     p.add_argument("--seed", type=int, default=None, help=argparse.SUPPRESS)

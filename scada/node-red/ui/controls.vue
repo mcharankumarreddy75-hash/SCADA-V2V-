@@ -28,7 +28,7 @@
             </template>
             <button v-else class="vx-btn" :disabled="!online" @click="c.confirm ? confirm = c.k : send1(c.k)">Send</button>
           </div>
-          <div class="ctx-cmd" style="--cc:#a855f7">
+          <div class="ctx-cmd" style="--cc:#b48cf2">
             <div class="ctx-cmd-ic"><v-icon icon="mdi-car-speed-limiter" size="26"></v-icon></div>
             <div class="ctx-cmd-b">
               <div class="ctx-cmd-t">Speed advisory</div>

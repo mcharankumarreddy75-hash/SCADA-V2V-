@@ -6,29 +6,20 @@
 
 const ModbusRTU = require('modbus-serial');
 
-const SIM_HOST = '127.0.0.1';
-const SIM_PORT = 5020;
 const UNIT_ID = 1;
 const TIMEOUT_MS = 500;
 const SERIAL_BAUD = 115200;
-
-function source() {
-    return (process.env.V2V_SOURCE || 'GATEWAY').toUpperCase();
-}
 
 async function openClient(ctx) {
     const client = new ModbusRTU();
     client.setTimeout(TIMEOUT_MS);
     try {
-        if (source() === 'GATEWAY') {
-            const port = process.env.V2V_PORT;
-            if (!port) throw new Error('V2V_PORT is not set (start with scada\\start_scada.bat COMx)');
-            await client.connectRTUBuffered(port, {
-                baudRate: SERIAL_BAUD, dataBits: 8, parity: 'none', stopBits: 1
-            });
-        } else {
-            await client.connectTCP(SIM_HOST, { port: SIM_PORT });
-        }
+        // Live hardware only: OBU #2 gateway over USB CDC (Modbus RTU).
+        const port = process.env.V2V_PORT;
+        if (!port) throw new Error('V2V_PORT is not set (start with scada\\start_scada.bat COMx)');
+        await client.connectRTUBuffered(port, {
+            baudRate: SERIAL_BAUD, dataBits: 8, parity: 'none', stopBits: 1
+        });
         await client.setID(UNIT_ID);
         client.setTimeout(TIMEOUT_MS);
     } catch (err) {
@@ -76,4 +67,4 @@ function withBus(ctx, fn, maxWaitMs) {
     });
 }
 
-module.exports = { withBus, resetClient, source, UNIT_ID };
+module.exports = { withBus, resetClient, UNIT_ID };

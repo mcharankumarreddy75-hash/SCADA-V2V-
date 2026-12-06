@@ -1,36 +1,22 @@
 #!/usr/bin/env bash
-# Start the V2V SCADA (Node-RED). Default data source = the REAL gateway (OBU #2 over USB).
-#   scada/start_scada.sh COM5        real gateway on COM5
-#   scada/start_scada.sh             real gateway on $V2V_PORT (must be set)
-#   scada/start_scada.sh --sim       PC gateway simulator (started in the background)
+# Start the V2V SCADA (Node-RED) on LIVE hardware: the OBU #2 gateway over USB (Modbus RTU).
+#   scada/start_scada.sh COM5        gateway on COM5
+#   scada/start_scada.sh             gateway on $V2V_PORT (must be set)
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/.."
 py="$root/tools/.venv/Scripts/python.exe"; [ -x "$py" ] || py="$root/tools/.venv/bin/python"
-export V2V_SOURCE=GATEWAY
-for a in "$@"; do
-  case "$a" in
-    --sim) export V2V_SOURCE=SIM ;;
-    *) export V2V_PORT="$a" ;;
-  esac
-done
+[ -n "$1" ] && export V2V_PORT="$1"
 port="${PORT:-1880}"
 
-if [ "$V2V_SOURCE" = "SIM" ]; then
-  echo "V2V SCADA: source=SIM (PC gateway simulator on 127.0.0.1:5020)"
-  "$py" "$root/tools/gateway_sim.py" --speedup "${SIM_SPEEDUP:-1}" &
-  sim_pid=$!
-  trap 'kill $sim_pid 2>/dev/null' EXIT
-else
-  if [ -z "$V2V_PORT" ]; then
-    echo "No gateway serial port given. Usage: scada/start_scada.sh COMx   (or --sim for the simulator)"
-    echo "Serial ports on this PC:"
-    "$py" "$root/tools/serial_log.py" --list
-    exit 1
-  fi
-  echo "V2V SCADA: source=GATEWAY (LIVE hardware) port=$V2V_PORT"
+if [ -z "$V2V_PORT" ]; then
+  echo "No gateway serial port given. Usage: scada/start_scada.sh COMx"
+  echo "Serial ports on this PC:"
+  "$py" "$root/tools/serial_log.py" --list
+  exit 1
 fi
+echo "V2V SCADA: LIVE hardware, gateway port=$V2V_PORT"
 cd "$here/node-red" || exit 1
-echo "  Dashboard:   http://localhost:$port/dashboard"
-echo "  Status JSON: http://localhost:$port/v2v/status"
-echo "  Editor:      http://localhost:$port/"
+echo "  Start page:  http://localhost:$port/        (owner login / register, Family SOS inbox, operator console)"
+echo "  Dashboard:   http://localhost:$port/dashboard  (after login)"
+echo "  Editor:      http://localhost:$port/admin"
 node node_modules/node-red/red.js --userDir . --settings settings.js

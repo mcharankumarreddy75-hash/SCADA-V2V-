@@ -66,7 +66,7 @@ const base = config('ui-base', 'ui-base', {
 });
 const theme = config('ui-theme', 'ui-theme', {
     name: 'V2V theme',
-    colors: { surface: '#060c1a', primary: '#2f8cff', bgPage: '#060c1a', groupBg: '#0e1a32', groupOutline: '#1b2a48' },
+    colors: { surface: '#0c0f14', primary: '#4f8ff0', bgPage: '#0c0f14', groupBg: '#151a21', groupOutline: '#242a34' },
     sizes: { density: 'default', pagePadding: '20px', groupGap: '16px', groupBorderRadius: '16px', widgetGap: '16px' }
 });
 const PAGES = [
@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS alarms (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, vehicle_id INTEGER,
   type TEXT, severity TEXT, lat REAL, lon REAL,
   acked INTEGER DEFAULT 0, ack_ts INTEGER, cleared_ts INTEGER);
-`;
+` + require('./lib/v2v_owners.js').SCHEMA;
 fs.writeFileSync(path.join(DIR, '..', 'historian', 'schema.sql'), schemaSql);
 const schemaStatements = schemaSql.split(';').map((s) => s.trim()).filter(Boolean).map((s) => s + ';');
 
@@ -316,7 +316,6 @@ wire(fnMap, worldmap);
 // Output 2: topic v2v/hist every 2 s: live history since SCADA start (no invented values).
 const fnVM = func('View model', body(function () {
     const now = Date.now();
-    const src = String(env.get('V2V_SOURCE') || 'GATEWAY').toUpperCase();
     const port = env.get('V2V_PORT') || '';
     let st = flow.get('vmStatus') || { online: false, errorSince: null, lastOkTs: null };
     let data = flow.get('vmData') || null;
@@ -388,9 +387,7 @@ const fnVM = func('View model', body(function () {
     if (!online) {
         safety = {
             state: 'UNKNOWN', title: connecting ? 'Connecting…' : 'No data from the gateway', items: [],
-            detail: connecting ? 'Opening the Modbus connection.' : (src === 'SIM'
-                ? 'The gateway simulator is not answering on 127.0.0.1:5020. Start it with scada\\start_demo.bat.'
-                : 'OBU #2 is not answering on ' + port + '. Check the USB cable, power and COM port.')
+            detail: connecting ? 'Opening the Modbus connection.' : 'OBU #2 is not answering on ' + port + '. Check the USB cable, power and COM port.'
         };
     } else {
         const vv = vehicles.filter((v) => v.online);
@@ -443,15 +440,14 @@ const fnVM = func('View model', body(function () {
         S('gps', 'GPS (gateway)', 'mdi-crosshairs-gps', gps[0], gps[1]),
         S('imu', 'IMU (gateway)', 'mdi-axis-arrow', imu[0], imu[1]),
         S('gw', 'Gateway', 'mdi-router-wireless', gwState, online ? 'Vehicle ' + (gateway ? gateway.id : '?') : (connecting ? 'Connecting' : 'Offline')),
-        S('modbus', 'Modbus', 'mdi-swap-horizontal', gwState, online ? (src === 'SIM' ? 'TCP · 4 Hz' : 'RTU · 4 Hz') : (st.errorSince ? 'No reply ' + Math.round((now - st.errorSince) / 1000) + ' s' : 'Connecting'), st.lastErr || ''),
+        S('modbus', 'Modbus', 'mdi-swap-horizontal', gwState, online ? 'RTU · 4 Hz' : (st.errorSince ? 'No reply ' + Math.round((now - st.errorSince) / 1000) + ' s' : 'Connecting'), st.lastErr || ''),
         S('db', 'Database', 'mdi-database-outline', dbErr && now - dbErr.ts < 60000 ? 'down' : (dbReady ? 'ok' : 'unknown'), dbErr && now - dbErr.ts < 60000 ? 'Error' : (dbReady ? 'Recording' : 'Starting'), dbErr ? dbErr.msg : ''),
-        S('sim', 'Simulation mode', 'mdi-flask-outline', src === 'SIM' || simBit ? 'warn' : 'ok', src === 'SIM' ? 'PC simulator' : (simBit ? 'Firmware SIM_MODE' : 'Off (live)'))
+        S('sim', 'Firmware SIM_MODE', 'mdi-flask-outline', simBit ? 'warn' : 'ok', simBit ? 'On (simulated GPS)' : 'Off (live)')
     ];
-    const source = src === 'SIM'
-        ? { mode: 'SIM', port, kind: 'sim', label: 'Simulation', detail: 'Data from the PC gateway simulator (tools/gateway_sim.py). No real vehicles are connected.' }
-        : simBit
-            ? { mode: 'GATEWAY', port, kind: 'sim', label: 'Simulated motion', detail: 'Real gateway on ' + port + ', but the firmware SIM_MODE is on: GPS and motion are simulated, the radio is real.' }
-            : { mode: 'GATEWAY', port, kind: 'live', label: 'Live hardware', detail: 'OBU #2 gateway on ' + port + '. Values are measured by the vehicles.' };
+    // Live hardware only. kind 'sim' remains solely to flag a gateway flashed with firmware SIM_MODE (STATUS bit 3).
+    const source = simBit
+        ? { mode: 'GATEWAY', port, kind: 'sim', label: 'Simulated motion', detail: 'Real gateway on ' + port + ', but the firmware SIM_MODE is on: GPS and motion are simulated, the radio is real. Re-flash without --sim for live data.' }
+        : { mode: 'GATEWAY', port, kind: 'live', label: 'Live hardware', detail: 'OBU #2 gateway on ' + port + '. Values are measured by the vehicles.' };
 
     const model = {
         topic: 'v2v/model',
@@ -581,6 +577,16 @@ const fnAlarm = func('Alarm logic', body(function () {
             outIns.push({ params: { $ts: now, $vehicle_id: w.vid, $type: w.type, $severity: w.sev, $lat: w.lat, $lon: w.lon } });
             if (w.sev === 'CRITICAL' || w.sev === 'HIGH') notes.push(w.sev + ': ' + who(w.vid) + ' · ' + title(w.type));   // pop-ups only for serious events
             eventLog.push({ ts: now, sev: w.sev, type: w.type, vid: w.vid, who: who(w.vid), title: title(w.type), cleared: false });
+            // Family SOS: in-app message to the registered owner's family numbers (lib/v2v_owners.js)
+            if (w.type === 'Crash / SOS' || w.type === 'Rollover') {
+                const OW = global.get('V2V_OWNERS');
+                const lv = latest && latest.vehicles.find((x) => x.id === w.vid);
+                if (OW) {
+                    OW.dispatchSos({ obuId: w.vid, type: w.type === 'Rollover' ? 'ROLLOVER' : 'CRASH', ts: now, lat: w.lat, lon: w.lon, gpsValid: !!(lv && lv.gpsValid) })
+                        .then((n) => { if (n) node.log('Family SOS: ' + n + ' message(s) for vehicle ' + w.vid); else node.warn('Family SOS: no owner registered for vehicle ' + w.vid); })
+                        .catch((e) => node.error('Family SOS failed: ' + e.message));
+                }
+            }
         } else if (!w.on && idx >= 0) {
             const e = entries[idx];
             e.cleared = true; e.cleared_ts = now;
@@ -766,7 +772,8 @@ const fnStatus = func('Build status', body(function () {
     msg.headers = { 'Content-Type': 'application/json' };
     msg.payload = {
         ts: Date.now(),
-        source: env.get('V2V_SOURCE'),
+        source: 'GATEWAY',
+        port: env.get('V2V_PORT'),
         gateway: flow.get('gwStatus') || null,
         latest: flow.get('latest') || null,
         activeAlarms: flow.get('visible') || []

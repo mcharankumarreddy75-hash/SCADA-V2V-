@@ -105,7 +105,7 @@ export default {
         { t: 'Packets received', v: g ? g.rx : '—', u: '', s: 'valid packets', i: 'mdi-download-network-outline', c: 'var(--ok)', tip: 'RX_TOTAL: packets that passed CRC and freshness checks (16-bit, wraps at 65 535).' },
         { t: 'Packet delivery ratio', v: l ? this.fx(l.pdr, 1) : '—', u: l ? '%' : '', s: l ? 'Vehicle ' + l.b + ' → gateway' : 'no link', i: 'mdi-check-network-outline', c: 'var(--accent)', tip: 'Share of the other vehicle\'s expected messages that arrived.' },
         { t: 'Packet loss', v: l ? this.fx(100 - l.pdr, 1) : '—', u: l ? '%' : '', s: '100 % − PDR', i: 'mdi-close-network-outline', c: 'var(--warn)', tip: 'Messages expected but not received.' },
-        { t: 'Latency', v: g && g.rttMs ? this.fx(g.rttMs / 2, 1) : '—', u: g && g.rttMs ? 'ms' : '', s: g && g.rttMs ? 'one way, last ping' : 'press Send ping', i: 'mdi-timer-outline', c: '#a855f7', tip: 'Half of the last PING round-trip time.' },
+        { t: 'Latency', v: g && g.rttMs ? this.fx(g.rttMs / 2, 1) : '—', u: g && g.rttMs ? 'ms' : '', s: g && g.rttMs ? 'one way, last ping' : 'press Send ping', i: 'mdi-timer-outline', c: '#b48cf2', tip: 'Half of the last PING round-trip time.' },
         { t: 'RSSI', v: l ? l.rssi : '—', u: l ? 'dBm' : '', s: 'last packet', i: 'mdi-signal', c: 'var(--cyan)', tip: 'Received signal strength. Closer to 0 is stronger.' },
         { t: 'SNR', v: l ? this.fx(l.snr, 1) : '—', u: l ? 'dB' : '', s: 'last packet', i: 'mdi-sine-wave', c: '#14b8a6', tip: 'Signal-to-noise ratio. LoRa can still decode below 0 dB.' },
         { t: 'CRC errors', v: g ? g.crc : '—', u: '', s: crcRate === null ? '—' : this.fx(crcRate, 2) + ' % of packets', i: 'mdi-alert-octagon-outline', c: 'var(--crit)', tip: 'Packets dropped because their CRC-16 did not match (corrupted on air).' }
@@ -123,8 +123,8 @@ export default {
       const rmax = Math.max(8, ...h.txr.filter((x) => x !== null), ...h.rxr.filter((x) => x !== null)) * 1.15
       return [
         build('rate', 'Packet rate (packets / s)', 'mdi-swap-vertical', [{ n: 'Transmitted', col: '#38bdf8', a: h.txr }, { n: 'Received', col: '#22c55e', a: h.rxr }], [0, rmax], 'Waiting for two samples…'),
-        build('pdr', 'Packet delivery ratio (%)', 'mdi-check-network-outline', [{ n: 'PDR', col: '#2f8cff', a: h.pdr }], [Math.min(80, ...h.pdr.filter((x) => x !== null)), 100], 'No link samples yet.'),
-        build('sig', 'Signal strength (RSSI, dBm)', 'mdi-signal', [{ n: 'RSSI', col: '#22d3ee', a: h.rssi }], null, 'No link samples yet.'),
+        build('pdr', 'Packet delivery ratio (%)', 'mdi-check-network-outline', [{ n: 'PDR', col: '#2b6cc4', a: h.pdr }], [Math.min(80, ...h.pdr.filter((x) => x !== null)), 100], 'No link samples yet.'),
+        build('sig', 'Signal strength (RSSI, dBm)', 'mdi-signal', [{ n: 'RSSI', col: '#6aa8d8', a: h.rssi }], null, 'No link samples yet.'),
         build('snr', 'Signal-to-noise ratio (dB)', 'mdi-sine-wave', [{ n: 'SNR', col: '#14b8a6', a: h.snr }], null, 'No link samples yet.', 1)
       ]
     }

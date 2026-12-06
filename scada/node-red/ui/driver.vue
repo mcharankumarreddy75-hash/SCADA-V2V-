@@ -1,102 +1,135 @@
 <template>
   <div ref="root" class="hud" :class="'t-' + view.tone">
-    <!-- top bar -->
-    <div class="hud-bar">
-      <div class="hud-seg">
-        <span class="hud-seg-l">Driving</span>
-        <button v-for="id in ids" :key="id" :class="{ on: me === id }" @click="pick(id)">
-          <i :style="{ background: vHex(id) }"></i>Vehicle {{ id }}
-        </button>
-      </div>
-      <div class="hud-ind">
-        <span :class="gpsOk ? 'ok' : 'bad'" :title="gpsOk ? 'GPS fix' : 'No GPS fix'"><v-icon icon="mdi-crosshairs-gps" size="18"></v-icon>GPS</span>
-        <span :class="linkOk ? 'ok' : 'bad'" :title="linkOk ? 'Other vehicle heard over the V2V radio' : 'No other vehicle heard'"><v-icon icon="mdi-access-point-network" size="18"></v-icon>V2V</span>
-        <span :class="online ? 'ok' : 'bad'" :title="online ? 'Live data' : 'No live data'"><v-icon icon="mdi-lan-connect" size="18"></v-icon>DATA</span>
-        <span v-if="m && m.source.kind !== 'live'" class="sim" :title="m.source.detail">SIMULATION</span>
-        <button class="hud-btn" :class="{ on: sound }" @click="toggleSound" :title="sound ? 'Warning sounds on' : 'Warning sounds off'">
-          <v-icon :icon="sound ? 'mdi-volume-high' : 'mdi-volume-off'" size="19"></v-icon></button>
-        <button class="hud-btn" @click="fullscreen" title="Full screen"><v-icon :icon="isFull ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" size="20"></v-icon></button>
-      </div>
-    </div>
+    <!-- ============ 3D driving scene (the main view) ============ -->
+    <section class="dv" aria-label="3D driver view">
+      <div ref="stage" class="dv-stage" role="img" :aria-label="p3Label"></div>
 
-    <!-- main alert -->
-    <div class="hud-alert">
-      <v-icon :icon="view.icon" class="hud-alert-ic"></v-icon>
-      <div>
-        <div class="hud-word">{{ view.word }}</div>
-        <div class="hud-sub">{{ view.sub }}</div>
-      </div>
-    </div>
-
-    <div class="hud-main">
-      <!-- speedometer -->
-      <div class="hud-panel hud-speed">
-        <svg viewBox="0 0 220 190" class="hud-gauge">
-          <path :d="arc(0, 1)" class="g-bg"></path>
-          <path :d="arc(0, speedFrac)" class="g-fg"></path>
-          <g v-for="t in ticks" :key="t.v">
-            <line :x1="t.x1" :y1="t.y1" :x2="t.x2" :y2="t.y2" class="g-tick"></line>
-            <text :x="t.tx" :y="t.ty" class="g-tl">{{ t.v }}</text>
-          </g>
-          <text x="110" y="112" class="g-val">{{ mine ? Math.round(mine.speed) : '--' }}</text>
-          <text x="110" y="136" class="g-unit">km/h</text>
-        </svg>
-        <div class="hud-cap">Speed <span>GPS</span></div>
-      </div>
-
-      <!-- road radar -->
-      <div class="hud-panel hud-road">
-        <svg viewBox="0 0 240 360" class="hud-radar" preserveAspectRatio="xMidYMid meet">
-          <defs>
-            <linearGradient id="hudfade" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#000" stop-opacity=".55"></stop><stop offset=".2" stop-color="#000" stop-opacity="0"></stop>
-              <stop offset=".85" stop-color="#000" stop-opacity="0"></stop><stop offset="1" stop-color="#000" stop-opacity=".55"></stop>
-            </linearGradient>
-          </defs>
-          <path d="M70 0 L170 0 L230 360 L10 360 Z" class="r-road"></path>
-          <line x1="70" y1="0" x2="10" y2="360" class="r-edge"></line><line x1="170" y1="0" x2="230" y2="360" class="r-edge"></line>
-          <line x1="103" y1="0" x2="83" y2="360" class="r-lane" :style="laneAnim"></line>
-          <line x1="137" y1="0" x2="157" y2="360" class="r-lane" :style="laneAnim"></line>
-          <g v-for="r in rings" :key="r.d"><line :x1="r.x1" :x2="r.x2" :y1="r.y" :y2="r.y" class="r-ring"></line><text :x="r.x2 + 12" :y="r.y + 3" class="r-rt">{{ r.d }} m</text></g>
-          <!-- other vehicle -->
-          <g v-if="other.show" :transform="'translate(' + other.x + ',' + other.y + ') scale(' + other.s + ')'">
-            <circle r="26" :class="'r-glow ' + view.tone"></circle>
-            <g transform="translate(-12,-20)"><path :d="CAR" :fill="vHex(other.id)"></path><path :d="GLASS" fill="#0b1324" opacity=".8"></path></g>
-          </g>
-          <g v-if="other.show" class="r-otxt"><text :x="other.x" :y="other.y + (other.y < 230 ? -32 : 40)">V{{ other.id }} · {{ Math.round(dist) }} m {{ other.edge ? '+' : '' }}</text></g>
-          <!-- own vehicle -->
-          <g transform="translate(108,262)"><path :d="CAR" :fill="mine ? vHex(mine.id) : '#64748b'"></path><path :d="GLASS" fill="#0b1324" opacity=".8"></path></g>
-          <text x="120" y="320" class="r-me">YOU</text>
-        </svg>
-        <div class="hud-cap">{{ radarCaption }}</div>
-      </div>
-
-      <!-- info tiles -->
-      <div class="hud-panel hud-info">
-        <div class="hud-tile">
-          <div class="hud-tl">Time to collision</div>
-          <div class="hud-tv" :class="ttcCls">{{ ttc === null ? '--' : ttc.toFixed(1) }}<small v-if="ttc !== null">s</small></div>
-          <div class="hud-th">{{ ttcHint }}</div>
+      <!-- top left: speed + safety level -->
+      <div class="dv-tl">
+        <div class="dv-speed" :aria-label="mine && mine.speed !== null ? Math.round(mine.speed) + ' kilometres per hour' : 'Speed unknown'">
+          <div class="dv-sv">{{ mine && mine.speed !== null ? Math.round(mine.speed) : '--' }}<small>km/h</small></div>
+          <div class="dv-lvl">{{ levelText }}</div>
         </div>
-        <div class="hud-tile">
-          <div class="hud-tl">Distance to {{ otherId ? 'Vehicle ' + otherId : 'other vehicle' }}</div>
-          <div class="hud-tv">{{ dist === null ? '--' : Math.round(dist) }}<small v-if="dist !== null">m</small></div>
-          <div class="hud-th">{{ other.show ? (other.ahead ? 'ahead of you' : 'behind you') : (dist !== null ? 'position unknown' : 'not in range') }}</div>
-        </div>
-        <div class="hud-tile hud-comp">
-          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" class="c-ring"></circle>
-            <text x="32" y="12" class="c-n">N</text>
-            <g :style="{ transform: 'rotate(' + (mine ? mine.heading : 0) + 'deg)', transformOrigin: '32px 32px', transition: 'transform .5s' }"><path d="M32 12 L39 40 L32 35 L25 40 Z" class="c-arrow"></path></g></svg>
-          <div><div class="hud-tl">Heading</div><div class="hud-tv2">{{ mine ? mine.dir : '—' }}</div><div class="hud-th">{{ mine ? Math.round(mine.heading) + '°' : '' }}</div></div>
+        <div v-if="isOwner" class="dv-glass dv-drv"><i :style="{ background: vHex(myId) }"></i>{{ myPlate }}</div>
+        <div v-else class="dv-glass dv-drv dv-seg" role="group" aria-label="Vehicle being driven">
+          <button v-for="id in ids" :key="id" :class="{ on: myId === id }" :aria-pressed="myId === id" @click="pick(id)">
+            <i :style="{ background: vHex(id) }"></i>V{{ id }}
+          </button>
         </div>
       </div>
-    </div>
 
-    <!-- nearby events strip -->
-    <div class="hud-strip">
-      <span v-if="!nearby.length" class="hud-chip ok"><v-icon icon="mdi-check" size="16"></v-icon>No events from nearby vehicles</span>
-      <span v-for="n in nearby" :key="n.t" class="hud-chip" :class="n.c"><v-icon :icon="n.i" size="16"></v-icon>{{ n.t }}</span>
-      <span class="hud-note">Demo of an in-car display · the real OBU warns with buzzer and LEDs</span>
+      <!-- top centre: the one thing the driver must read -->
+      <div class="dv-alert dv-glass" role="status" aria-live="polite">
+        <div class="dv-alert-ic"><v-icon :icon="view.icon" size="26"></v-icon></div>
+        <div class="dv-alert-t">
+          <div class="dv-word">{{ view.word }}</div>
+          <div class="dv-sub">{{ view.sub }}</div>
+        </div>
+      </div>
+
+      <!-- left: key numbers -->
+      <div class="dv-l dv-glass">
+        <div class="dv-stat">
+          <v-icon icon="mdi-car-multiple" size="22"></v-icon>
+          <div><b>{{ online ? heard : '--' }}</b><span>Vehicles heard</span></div>
+        </div>
+        <div class="dv-stat">
+          <v-icon icon="mdi-map-marker-distance" size="22"></v-icon>
+          <div><b>{{ nearest === null ? '--' : (nearest < 10 ? nearest.toFixed(1) : Math.round(nearest)) }}<small v-if="nearest !== null">m</small></b><span>Nearest</span></div>
+        </div>
+        <div class="dv-stat" :title="ttcHint">
+          <v-icon icon="mdi-timer-alert-outline" size="22"></v-icon>
+          <div><b :class="ttcCls">{{ ttc === null ? '--' : ttc.toFixed(1) }}<small v-if="ttc !== null">s</small></b><span>Time to collision</span></div>
+        </div>
+      </div>
+
+      <!-- right: controls -->
+      <div class="dv-r">
+        <button class="dv-btn" :class="{ on: sound }" @click="toggleSound" :aria-pressed="sound" :aria-label="sound ? 'Turn warning sounds off' : 'Turn warning sounds on'" :title="sound ? 'Warning sounds on' : 'Warning sounds off'">
+          <v-icon :icon="sound ? 'mdi-volume-high' : 'mdi-volume-off'" size="20"></v-icon></button>
+        <button class="dv-btn" @click="setCam(camMode === 'top' ? '3d' : 'top')" :aria-label="camMode === 'top' ? 'Switch to 3D view' : 'Switch to top view'" :title="camMode === 'top' ? '3D view' : 'Top view'">
+          <v-icon :icon="camMode === 'top' ? 'mdi-rotate-3d-variant' : 'mdi-arrow-collapse-down'" size="20"></v-icon></button>
+        <button class="dv-btn" @click="zoomBy(0.8)" aria-label="Zoom in" title="Zoom in"><v-icon icon="mdi-magnify-plus-outline" size="20"></v-icon></button>
+        <button class="dv-btn" @click="zoomBy(1.25)" aria-label="Zoom out" title="Zoom out"><v-icon icon="mdi-magnify-minus-outline" size="20"></v-icon></button>
+        <button class="dv-btn" @click="resetCam" aria-label="Re-centre the view on your vehicle" title="Re-centre view"><v-icon icon="mdi-crosshairs-gps" size="20"></v-icon></button>
+        <button class="dv-btn" @click="fullscreen" :aria-label="isFull ? 'Exit full screen' : 'Full screen'" :title="isFull ? 'Exit full screen' : 'Full screen'"><v-icon :icon="isFull ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" size="20"></v-icon></button>
+      </div>
+
+      <!-- bottom left: heading + link status -->
+      <div class="dv-bl dv-glass">
+        <svg viewBox="0 0 64 64" aria-hidden="true" class="dv-comp"><circle cx="32" cy="32" r="29" class="c-ring"></circle>
+          <text x="32" y="13" class="c-n">N</text>
+          <g :style="{ transform: 'rotate(' + (mine && mine.heading !== null ? mine.heading : 0) + 'deg)', transformOrigin: '32px 32px' }" class="c-rot"><path d="M32 15 L38 40 L32 36 L26 40 Z" class="c-arrow"></path></g></svg>
+        <div class="dv-bl-t">
+          <div class="dv-head">{{ mine && mine.heading !== null ? mine.dir + ' · ' + Math.round(mine.heading) + '°' : 'Heading —' }}</div>
+          <div class="dv-ind">
+            <span :class="gpsOk ? 'ok' : 'bad'" :title="gpsOk ? 'GPS fix' : 'No GPS fix'"><i></i>GPS</span>
+            <span :class="linkOk ? 'ok' : 'bad'" :title="linkOk ? 'Other vehicle heard over the V2V radio' : 'No other vehicle heard'"><i></i>V2V</span>
+            <span :class="online ? 'ok' : 'bad'" :title="online ? 'Live data' : 'No live data'"><i></i>Data</span>
+            <span v-if="m && m.source.kind !== 'live'" class="sim" :title="m.source.detail">FW SIM</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- bottom right: legend -->
+      <div class="dv-br dv-glass">
+        <div class="dv-leg">
+          <span><i class="z-crit"></i>Danger &lt; {{ cfg.TTC_CRITICAL_S }} s</span>
+          <span><i class="z-warn"></i>Warning &lt; {{ cfg.TTC_CAUTION_S }} s</span>
+          <span><i class="z-safe"></i>Safe</span>
+        </div>
+        <div class="dv-leg dv-leg2">
+          <span><i class="c-own"></i>Your vehicle</span>
+          <span><i class="c-oth"></i>Other vehicles</span>
+        </div>
+        <button type="button" class="dv-more" :aria-expanded="legendOpen" aria-controls="dvLegNote" @click="legendOpen = !legendOpen">
+          <v-icon :icon="legendOpen ? 'mdi-chevron-down' : 'mdi-information-outline'" size="16"></v-icon>{{ legendOpen ? 'Hide help' : 'What do these mean?' }}</button>
+        <div id="dvLegNote" v-show="legendOpen">
+          <div class="dv-note">Zones = distance you cover in that time at your speed. An amber or red glow under a car = OBU warning. Road is illustrative; vehicle positions are real GPS.</div>
+          <div class="dv-note">Drag to rotate · scroll to zoom · tap a car for its details</div>
+        </div>
+      </div>
+
+      <!-- selected vehicle: label follows the car -->
+      <div ref="sel" class="dv-tag" :class="selInfo ? selInfo.cls : ''" aria-hidden="true">
+        <template v-if="selInfo">
+          <div class="dv-tag-n">{{ selInfo.name }}</div>
+          <div class="dv-tag-l" v-for="l in selInfo.lines" :key="l">{{ l }}</div>
+        </template>
+      </div>
+
+      <!-- empty / error state -->
+      <div v-if="err3 || !p3.ok || (p3.ok && !p3.cars.length)" class="dv-msg" :class="{ soft: !err3 && p3.ok }">
+        <v-icon :icon="err3 ? 'mdi-cube-off-outline' : (p3.ok ? 'mdi-radar' : 'mdi-crosshairs-question')" size="22"></v-icon>
+        <span>{{ err3 || (p3.ok ? 'No other vehicle with a GPS fix in radio range' : p3.why) }}</span>
+      </div>
+    </section>
+
+    <!-- ============ below the scene: vehicle list + events ============ -->
+    <div class="hud-low">
+      <section class="hud-panel" aria-label="Nearby vehicles">
+        <div class="hud-ph">Nearby vehicles <span class="hud-ph-r">{{ p3.ok ? p3.cars.length + ' placed on the view' : '' }}</span></div>
+        <div v-if="!p3.ok" class="hud-empty">{{ p3.why }}</div>
+        <div v-else-if="!p3.cars.length" class="hud-empty">No other vehicle with a GPS fix in radio range</div>
+        <div v-else class="hud-rows">
+          <button v-for="c in p3.cars" :key="'s' + c.id" class="hud-row" :class="[c.cls, { sel: sel === c.id }]" :aria-pressed="sel === c.id" @click="select(c.id)">
+            <span class="hud-row-dot" :class="c.cls"></span>
+            <span class="hud-row-n">{{ sel === c.id ? selName(c) : c.label }}</span>
+            <span class="hud-row-d">{{ c.dText }}</span>
+            <span class="hud-row-w">{{ c.where }}</span>
+            <span class="hud-row-w">{{ c.motion }}</span>
+          </button>
+        </div>
+      </section>
+      <section class="hud-panel" aria-label="Events from nearby vehicles">
+        <div class="hud-ph">Events</div>
+        <div class="hud-strip">
+          <span v-if="!nearby.length" class="hud-chip ok"><v-icon icon="mdi-check" size="16"></v-icon>No events from nearby vehicles</span>
+          <span v-for="n in nearby" :key="n.t" class="hud-chip" :class="n.c"><v-icon :icon="n.i" size="16"></v-icon>{{ n.t }}</span>
+        </div>
+        <div class="hud-th">{{ ttcHint ? 'Time to collision: ' + ttcHint + '.' : '' }}</div>
+        <div class="hud-note">Demo of an in-car display · the real OBU warns with buzzer and LEDs</div>
+      </section>
     </div>
   </div>
 </template>
@@ -106,23 +139,41 @@ export default {
   mixins: [V2V_SHARED],
   data () {
     return {
-      me: Number(localStorage.getItem('v2v-driver') || 2),
+      cfg: V2V_CONFIG,
+      pickedId: Number(localStorage.getItem('v2v-driver') || 2),
       sound: localStorage.getItem('v2v-sound') === 'on',
       isFull: false,
       lastTone: '',
-      CAR: 'M12 0c-4.4 0-7 2.6-7.5 6.8L4 13v19c0 3.3 2.2 5.8 5.4 6h5.2c3.2-.2 5.4-2.7 5.4-6V13l-.5-6.2C19 2.6 16.4 0 12 0z',
-      GLASS: 'M6.6 11.5c3.5-1.3 7.3-1.3 10.8 0l-.9 5.5H7.5zM7.2 28h9.6l.7 4.2c-3.6.9-7.4.9-11 0z'
+      camMode: localStorage.getItem('v2v-3d-view') === 'top' ? 'top' : '3d',
+      sel: null,
+      legendOpen: false,
+      err3: '',
+      // 3D scene constants (metres). The road is drawn for orientation only; it is not map data.
+      S3: {
+        LANE_W: 3.5, LANES: 5, TILE_M: 12, DASH_M: 4, ROAD_LEN_M: 640, SPAN_M: 300,
+        RANGE_M: 150,          // vehicles farther than this are drawn at this distance (the list still shows the real distance)
+        ZONE_MIN_CRIT_M: 4,    // display floor for the danger ring when stopped (about one car length)
+        ZONE_MIN_GAP_M: 4,     // display floor for the width of the warning ring
+        PATH_DEFAULT_M: 36     // length of the path strip when no vehicle is ahead in your lane
+      }
     }
   },
   mounted () {
-    this.$_p = () => { this.me = Number(localStorage.getItem('v2v-driver') || 2) }
+    this.$_p = () => { this.pickedId = Number(localStorage.getItem('v2v-driver') || 2) }
     window.addEventListener('v2v-prefs', this.$_p)
     this.$_fs = () => { this.isFull = !!document.fullscreenElement }
     document.addEventListener('fullscreenchange', this.$_fs)
+    this.$_key = (e) => { if (e.key === 'Escape') this.sel = null }
+    window.addEventListener('keydown', this.$_key)
+    this.$_dead = false
+    this.initScene()
   },
   unmounted () {
+    this.$_dead = true
     window.removeEventListener('v2v-prefs', this.$_p)
     document.removeEventListener('fullscreenchange', this.$_fs)
+    window.removeEventListener('keydown', this.$_key)
+    this.disposeScene()
   },
   watch: {
     view (v) {
@@ -134,68 +185,83 @@ export default {
     }
   },
   computed: {
+    // 'me' (the vehicle being driven): an owner always drives their own OBU; the operator can pick one.
+    myId () { return this.isOwner ? this.me.obuId : this.pickedId },
+    myPlate () { return this.isOwner ? this.me.vehicle : '' },
     ids () { const s = new Set([1, 2]); this.vs.forEach((v) => s.add(v.id)); return [...s].sort() },
-    mine () { return this.vs.find((v) => v.id === this.me) || null },
-    others () { return this.vs.filter((v) => v.id !== this.me) },
+    mine () { return this.vs.find((v) => v.id === this.myId) || null },
+    others () { return this.vs.filter((v) => v.id !== this.myId) },
+    heard () { return this.others.filter((o) => o.online).length },
     otherId () {
       const l = this.m && this.m.link
       if (!l) return null
-      return l.a === this.me ? l.b : (l.b === this.me ? l.a : null)
+      return l.a === this.myId ? l.b : (l.b === this.myId ? l.a : null)
     },
     otherV () { return this.vs.find((v) => v.id === this.otherId) || null },
     dist () { return this.otherId !== null && this.m.link.distance !== null ? this.m.link.distance : null },
+    nearest () { return this.p3.ok && this.p3.cars.length ? this.p3.cars[0].d : this.dist },
     // Only the gateway's OBU reports its time to collision to SCADA.
     ttc () { return this.mine && this.mine.isGateway && this.m.link ? this.m.link.ttc : null },
     gpsOk () { return !!(this.mine && this.mine.gpsValid && this.online) },
     linkOk () { return this.online && this.otherV && this.otherV.online },
-    speedFrac () { return this.mine ? Math.min(1, Math.max(0, this.mine.speed / 100)) : 0 },
-    ticks () {
-      const out = []
-      for (let v = 0; v <= 100; v += 20) {
-        const a = this.ang(v / 100)
-        const c = Math.cos(a); const s = Math.sin(a)
-        out.push({ v, x1: 110 + 72 * c, y1: 110 + 72 * s, x2: 110 + 80 * c, y2: 110 + 80 * s, tx: 110 + 60 * c, ty: 113 + 60 * s })
+    levelText () { return { green: 'Safe', amber: 'Caution', red: 'Critical', sos: 'Emergency', off: 'Unknown' }[this.view.tone] || '' },
+    // Nearby vehicles in metres relative to my car: fwd = ahead (+) / behind (-), right = right (+) / left (-).
+    p3 () {
+      if (!this.online) return { ok: false, why: 'No live data', cars: [] }
+      const me = this.mine
+      if (!me || !me.online) return { ok: false, why: (this.isOwner ? 'Your vehicle' : 'Vehicle ' + this.myId) + ' is not reporting', cars: [] }
+      if (!me.gpsValid) return { ok: false, why: 'Your vehicle has no GPS fix, so nearby vehicles cannot be placed', cars: [] }
+      const rad = Math.PI / 180; const RE = 6371000; const h = (me.heading || 0) * rad
+      const raw = []
+      for (const o of this.others) {
+        if (!o.gpsValid || !o.online) continue
+        const e = (o.lon - me.lon) * rad * RE * Math.cos(me.lat * rad)
+        const n = (o.lat - me.lat) * rad * RE
+        const gps = Math.hypot(e, n)
+        // the OBU's own distance is authoritative for the linked vehicle; scale the GPS offset to match it
+        const d = (o.id === this.otherId && this.dist !== null) ? this.dist : gps
+        const k = gps > 0.5 ? d / gps : 1
+        raw.push({ o, d, fwd: (n * Math.cos(h) + e * Math.sin(h)) * k, right: (e * Math.cos(h) - n * Math.sin(h)) * k })
       }
-      return out
-    },
-    laneAnim () {
-      const sp = this.mine ? this.mine.speed : 0
-      return sp > 0.5 && this.online ? { animationDuration: Math.max(0.25, 18 / sp) + 's' } : { animationPlayState: 'paused' }
-    },
-    rings () {
-      return [25, 50, 100].map((d) => {
-        const y = 262 - this.ahead(d)
-        const t = y / 360
-        return { d, y, x1: 70 - 60 * t + 4, x2: 170 + 60 * t - 4 }
+      const tone = this.view.tone
+      const cars = raw.sort((a, b) => a.d - b.d).map((c) => {
+        const relH = ((c.o.heading - me.heading + 540) % 360) - 180
+        const linked = c.o.id === this.otherId
+        // colour comes from the OBU's own warnings (firmware), never from the drawing
+        const cls = (linked && (tone === 'red' || tone === 'sos')) || c.o.warn === 2 || c.o.crash || c.o.rollover ? 'crit'
+          : ((linked && tone === 'amber') || c.o.warn === 1 || c.o.hardBrake ? 'warn' : 'safe')
+        const side = Math.abs(c.right) < 1 ? 'in line with you' : Math.abs(c.right).toFixed(1) + ' m to the ' + (c.right > 0 ? 'right' : 'left')
+        const motion = Math.abs(relH) < 45 ? 'same direction' : (Math.abs(relH) > 135 ? 'oncoming' : 'crossing')
+        return {
+          id: c.o.id, v: c.o, fwd: c.fwd, right: c.right, relH, d: c.d, cls,
+          label: c.o.anon ? 'Nearby vehicle' : 'Vehicle ' + c.o.id,
+          dText: (c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)) + ' m' + (c.d > this.S3.RANGE_M ? ' (drawn at ' + this.S3.RANGE_M + ' m)' : ''),
+          where: Math.abs(c.fwd).toFixed(0) + ' m ' + (c.fwd >= 0 ? 'ahead' : 'behind') + ', ' + side,
+          motion: motion + (c.o.speed !== null && c.o.speed !== undefined ? ' · ' + Math.round(c.o.speed) + ' km/h' : ''),
+          speedMs: c.o.speed !== null && c.o.speed !== undefined ? c.o.speed / 3.6 : null
+        }
       })
+      return { ok: true, cars }
     },
-    // Where to draw the other vehicle: bearing from me to it, relative to my heading (both GPS fixes needed).
-    other () {
-      const o = this.otherV; const me = this.mine
-      if (!o || !me || !o.gpsValid || !me.gpsValid || this.dist === null) return { show: false }
-      const R = Math.PI / 180
-      const y = Math.sin((o.lon - me.lon) * R) * Math.cos(o.lat * R)
-      const x = Math.cos(me.lat * R) * Math.sin(o.lat * R) - Math.sin(me.lat * R) * Math.cos(o.lat * R) * Math.cos((o.lon - me.lon) * R)
-      const brg = (Math.atan2(y, x) / R + 360) % 360
-      let rel = ((brg - me.heading + 540) % 360) - 180
-      const d = this.dist
-      const ahead = Math.abs(rel) <= 90
-      const along = d * Math.cos(rel * R)
-      const across = d * Math.sin(rel * R)
-      const edge = ahead ? d > 150 : d > 40
-      const py = ahead ? 262 - this.ahead(Math.min(150, along)) : 262 + Math.min(40, -along) * 1.6
-      const px = 120 + Math.max(-60, Math.min(60, across * 2))
-      const s = 0.62 + 0.38 * (py / 262)
-      return { show: true, id: o.id, x: px, y: Math.max(26, Math.min(330, py)), s: Math.max(0.55, Math.min(1.1, s)), ahead, edge }
+    p3Label () {
+      if (!this.p3.ok) return '3D driver view: ' + this.p3.why
+      if (!this.p3.cars.length) return '3D driver view: your vehicle in the centre, no other vehicle placed'
+      return '3D driver view, your vehicle in the centre: ' + this.p3.cars.map((c) => c.label + ', ' + c.dText + ', ' + c.where + ', ' + ({ safe: 'safe', warn: 'warning', crit: 'danger' })[c.cls]).join('; ')
     },
-    radarCaption () {
-      if (!this.mine) return 'Your vehicle is not reporting'
-      if (!this.mine.gpsValid) return 'No GPS fix: positions unknown'
-      if (this.otherId === null) return 'No other vehicle in radio range'
-      if (!this.other.show) return 'Other vehicle has no GPS fix'
-      return 'Top view · ahead up to 150 m'
+    selInfo () {
+      if (this.sel === null) return null
+      const me = this.mine
+      // only car number, speed and direction
+      const info = (v) => [
+        'Speed: ' + (v.speed !== null && v.speed !== undefined ? Math.round(v.speed) + ' km/h' : 'not available'),
+        'Direction: ' + (v.heading !== null && v.heading !== undefined ? v.dir + ' · ' + Math.round(v.heading) + '°' : 'not available')
+      ]
+      if (me && this.sel === me.id) return { cls: 'own', name: 'You · ' + (this.isOwner ? this.myPlate : this.plateOf(me)), lines: info(me) }
+      const c = this.p3.ok ? this.p3.cars.find((x) => x.id === this.sel) : null
+      if (!c) return null
+      return { cls: 'oth', name: this.plateOf(c.v), lines: info(c.v) }
     },
-    ttcCls () { return this.ttc === null ? '' : (this.mine.warn === 2 ? 'crit' : (this.mine.warn === 1 ? 'warn' : '')) },
+    ttcCls () { return this.ttc === null || !this.mine ? '' : (this.mine.warn === 2 ? 'crit' : (this.mine.warn === 1 ? 'warn' : '')) },
     ttcHint () {
       if (!this.mine) return ''
       if (!this.mine.isGateway) return 'computed on this vehicle; not reported to SCADA'
@@ -204,42 +270,45 @@ export default {
     nearby () {
       const out = []
       for (const o of this.others) {
-        if (o.crash || o.rollover) out.push({ t: 'Vehicle ' + o.id + ' sent an SOS (' + (o.crash ? 'crash' : 'rollover') + ')', c: 'crit', i: 'mdi-car-emergency' })
-        if (o.hardBrake) out.push({ t: 'Vehicle ' + o.id + ' is braking hard', c: 'warn', i: 'mdi-car-brake-alert' })
-        if (o.hazard) out.push({ t: 'Road hazard reported by Vehicle ' + o.id, c: 'warn', i: 'mdi-alert' })
+        const who = o.anon ? 'A nearby vehicle' : 'Vehicle ' + o.id
+        if (o.crash || o.rollover) out.push({ t: who + ' sent an SOS (' + (o.crash ? 'crash' : 'rollover') + ')', c: 'crit', i: 'mdi-car-emergency' })
+        if (o.hardBrake) out.push({ t: who + ' is braking hard', c: 'warn', i: 'mdi-car-brake-alert' })
+        if (o.hazard) out.push({ t: 'Road hazard reported by ' + (o.anon ? 'a nearby vehicle' : 'Vehicle ' + o.id), c: 'warn', i: 'mdi-alert' })
       }
       if (this.mine && this.mine.lowBattery) out.push({ t: 'Your OBU battery is low', c: 'info', i: 'mdi-battery-alert' })
       return out
     },
     view () {
-      if (!this.online) return { tone: 'off', icon: 'mdi-lan-disconnect', word: 'NO DATA', sub: 'Safety status unknown: no live data' }
+      if (!this.online) return { tone: 'off', icon: 'mdi-lan-disconnect', word: 'No data', sub: 'Safety status unknown: no live data' }
       const v = this.mine
-      if (!v || !v.online) return { tone: 'off', icon: 'mdi-car-off', word: 'NOT HEARD', sub: 'Vehicle ' + this.me + ' is not reporting' }
+      if (!v || !v.online) return { tone: 'off', icon: 'mdi-car-off', word: 'Not heard', sub: (this.isOwner ? 'Your vehicle' : 'Vehicle ' + this.myId) + ' is not reporting' }
       const crashOther = this.others.find((o) => o.crash || o.rollover)
       const brakeOther = this.others.find((o) => o.hardBrake)
       const hazOther = this.others.find((o) => o.hazard)
       const d = this.dist === null ? '' : ' · ' + Math.round(this.dist) + ' m'
-      if (v.crash || v.rollover) return { tone: 'sos', icon: 'mdi-alarm-light', word: 'SOS SENT', sub: 'Your location is being broadcast every second' }
-      if (v.warn === 2) return { tone: 'red', icon: 'mdi-car-brake-alert', word: 'BRAKE NOW', sub: 'Vehicle ahead' + d }
-      if (crashOther) return { tone: 'red', icon: 'mdi-car-emergency', word: 'ACCIDENT AHEAD', sub: 'Vehicle ' + crashOther.id + ' sent an SOS' + d }
-      if (v.warn === 1) return { tone: 'amber', icon: 'mdi-car-speed-limiter', word: 'SLOW DOWN', sub: 'Closing in on the vehicle ahead' + d }
-      if (brakeOther) return { tone: 'amber', icon: 'mdi-car-brake-hold', word: 'CAUTION', sub: 'Vehicle ' + brakeOther.id + ' is braking hard' + d }
-      if (hazOther) return { tone: 'amber', icon: 'mdi-alert', word: 'HAZARD', sub: 'Road hazard reported nearby' }
-      if (!v.gpsValid) return { tone: 'off', icon: 'mdi-crosshairs-question', word: 'NO GPS', sub: 'Collision warning needs a GPS fix' }
-      if (this.otherId === null) return { tone: 'green', icon: 'mdi-shield-check', word: 'CLEAR', sub: 'No other vehicle in range' }
-      return { tone: 'green', icon: 'mdi-shield-check', word: 'CLEAR', sub: 'Vehicle ' + this.otherId + d + ' · no risk detected' }
+      if (v.crash || v.rollover) return { tone: 'sos', icon: 'mdi-alarm-light', word: 'SOS sent', sub: 'Your location is being broadcast every second' }
+      if (v.warn === 2) return { tone: 'red', icon: 'mdi-car-brake-alert', word: 'Brake now', sub: 'Vehicle ahead' + d }
+      if (crashOther) return { tone: 'red', icon: 'mdi-car-emergency', word: 'Accident ahead', sub: (crashOther.anon ? 'A nearby vehicle' : 'Vehicle ' + crashOther.id) + ' sent an SOS' + d }
+      // the other vehicle's OBU is warning about us: show it here too, so BOTH drivers are warned
+      const ow = this.otherV && this.otherV.online ? this.otherV.warn : 0
+      if (ow === 2) return { tone: 'red', icon: 'mdi-car-brake-alert', word: 'Danger', sub: 'A vehicle is on a collision course with you' + d }
+      if (v.warn === 1) return { tone: 'amber', icon: 'mdi-car-speed-limiter', word: 'Slow down', sub: 'Closing in on the vehicle ahead' + d }
+      if (ow === 1) return { tone: 'amber', icon: 'mdi-car-speed-limiter', word: 'Caution', sub: 'A vehicle is closing in on you' + d }
+      if (brakeOther) return { tone: 'amber', icon: 'mdi-car-brake-hold', word: 'Caution', sub: (brakeOther.anon ? 'A nearby vehicle' : 'Vehicle ' + brakeOther.id) + ' is braking hard' + d }
+      if (hazOther) return { tone: 'amber', icon: 'mdi-alert', word: 'Hazard', sub: 'Road hazard reported nearby' }
+      if (!v.gpsValid) return { tone: 'off', icon: 'mdi-crosshairs-question', word: 'No GPS', sub: 'Collision warning needs a GPS fix' }
+      if (this.otherId === null) return { tone: 'green', icon: 'mdi-shield-check-outline', word: 'All clear', sub: 'No other vehicle in range' }
+      return { tone: 'green', icon: 'mdi-shield-check-outline', word: 'All clear', sub: (this.otherV && this.otherV.anon ? 'Nearby vehicle' : 'Vehicle ' + this.otherId) + d + ' · no risk detected' }
     }
   },
   methods: {
-    pick (id) { this.me = id; localStorage.setItem('v2v-driver', String(id)) },
-    ahead (m) { return 236 * Math.sqrt(Math.max(0, m) / 150) },
-    ang (f) { return (150 + 240 * f) * Math.PI / 180 },
-    arc (f0, f1) {
-      if (f1 <= f0) return ''
-      const a0 = this.ang(f0); const a1 = this.ang(f1); const r = 88
-      const large = (f1 - f0) * 240 > 180 ? 1 : 0
-      return 'M' + (110 + r * Math.cos(a0)).toFixed(1) + ' ' + (110 + r * Math.sin(a0)).toFixed(1) + ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + (110 + r * Math.cos(a1)).toFixed(1) + ' ' + (110 + r * Math.sin(a1)).toFixed(1)
-    },
+    pick (id) { this.pickedId = id; this.sel = null; localStorage.setItem('v2v-driver', String(id)) },
+    select (id) { this.sel = this.sel === id ? null : id },
+    // The ID is shown on selection: operator sees "Vehicle n · plate", an owner sees the plate / OBU number.
+    selName (c) { return c.v.anon ? this.plateOf(c.v) : this.vName(c.v) },
+    setCam (mode) { this.camMode = mode; localStorage.setItem('v2v-3d-view', mode) },
+    zoomBy (f) { const t3 = this.$_t3; if (t3) t3.cam.zoom = Math.min(2.5, Math.max(0.4, t3.cam.zoom * f)) },
+    resetCam () { const t3 = this.$_t3; if (t3) { t3.cam.yaw = 0; t3.cam.zoom = 1 } },
     toggleSound () {
       this.sound = !this.sound
       localStorage.setItem('v2v-sound', this.sound ? 'on' : 'off')
@@ -265,82 +334,506 @@ export default {
     fullscreen () {
       if (document.fullscreenElement) document.exitFullscreen()
       else if (this.$refs.root.requestFullscreen) this.$refs.root.requestFullscreen()
+    },
+
+    // ---------------- Three.js (served locally from node_modules/three/build at /vendor/three/)
+    loadThree () {
+      if (window.V2V_THREE) return Promise.resolve(window.V2V_THREE)
+      if (window.$v2vThree) return window.$v2vThree
+      window.$v2vThree = new Promise((resolve, reject) => {
+        const s = document.createElement('script')
+        const fail = (why) => { window.removeEventListener('v2v-three', ok); clearTimeout(to); window.$v2vThree = null; s.remove(); reject(new Error(why)) }
+        const ok = () => { window.removeEventListener('v2v-three', ok); clearTimeout(to); resolve(window.V2V_THREE) }
+        const to = setTimeout(() => fail('timed out'), 15000)
+        window.addEventListener('v2v-three', ok)
+        s.type = 'module'
+        s.onerror = () => fail('file not found')
+        s.textContent = "import * as T from '/vendor/three/three.module.js'; window.V2V_THREE = T; window.dispatchEvent(new Event('v2v-three'))"
+        document.head.appendChild(s)
+      })
+      return window.$v2vThree
+    },
+    async initScene () {
+      let T
+      try { T = await this.loadThree() } catch (e) { this.err3 = 'The 3D view could not be loaded (' + e.message + ')'; return }
+      const el = this.$refs.stage
+      if (!el || this.$_t3 || this.$_dead) return
+      let renderer
+      try { renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }) } catch (e) { this.err3 = 'This browser cannot show 3D graphics (WebGL is turned off)'; return }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.toneMapping = T.ACESFilmicToneMapping
+      renderer.toneMappingExposure = 1.05
+      el.appendChild(renderer.domElement)
+
+      const BG = 0x0b0e13
+      const scene = new T.Scene()
+      scene.background = new T.Color(BG)
+      scene.fog = new T.Fog(BG, 110, 290)
+      const camera = new T.PerspectiveCamera(40, 1, 0.5, 700)
+      scene.add(new T.HemisphereLight(0xdfe8f7, 0x0b0d11, 1.6))
+      const sun = new T.DirectionalLight(0xffffff, 1.8); sun.position.set(-30, 60, 25); scene.add(sun)
+
+      const t3 = {
+        T, renderer, scene, camera, el, cars: new Map(), scroll: [], travel: 0, last: performance.now(),
+        cam: { yaw: 0, el: this.camMode === 'top' ? 88 : 36, R: 40, zoom: 1 }, zone: { c: 0, w: 0, bc: -1, bw: -1 }, flow: 0,
+        v3: new T.Vector3(), ray: new T.Raycaster(), ndc: new T.Vector2(),
+        reduce: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      }
+      this.$_t3 = t3
+      this.buildShared(t3)
+      this.buildWorld(t3)
+      t3.own = this.buildCar(t3, true)
+      t3.own.traverse((o) => { o.userData.carId = 'own' })
+      scene.add(t3.own)
+
+      const fit = () => {
+        const w = el.clientWidth || 1; const h = el.clientHeight || 1
+        renderer.setSize(w, h)
+        camera.aspect = w / h
+        camera.updateProjectionMatrix()
+      }
+      fit()
+      t3.ro = new ResizeObserver(fit); t3.ro.observe(el)
+
+      // drag = rotate around your car, wheel = zoom, click = select a car
+      const cv = renderer.domElement
+      let down = null
+      cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId) })
+      cv.addEventListener('pointermove', (e) => {
+        if (!down) return
+        const dx = e.clientX - down.x
+        if (Math.abs(dx) > 4 || Math.abs(e.clientY - down.y) > 4) down.moved = true
+        if (down.moved) { t3.cam.yaw -= dx * 0.006; down.x = e.clientX; down.y = e.clientY }
+      })
+      cv.addEventListener('pointerup', (e) => { if (down && !down.moved) this.pickAt(e); down = null })
+      cv.addEventListener('pointercancel', () => { down = null })
+      cv.addEventListener('dblclick', () => this.resetCam())
+      cv.addEventListener('wheel', (e) => { e.preventDefault(); t3.cam.zoom = Math.min(2.5, Math.max(0.4, t3.cam.zoom * Math.exp(e.deltaY * 0.001))) }, { passive: false })
+
+      this.$_frame = () => this.frame()
+      t3.raf = requestAnimationFrame(this.$_frame)
+    },
+    pickAt (e) {
+      const t3 = this.$_t3
+      const r = t3.renderer.domElement.getBoundingClientRect()
+      t3.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+      t3.ray.setFromCamera(t3.ndc, t3.camera)
+      const hit = t3.ray.intersectObjects([t3.own, ...t3.cars.values()], true).find((h) => h.object.userData.carId !== undefined && h.object.userData.pick)
+      if (!hit) { this.sel = null; return }
+      const id = hit.object.userData.carId === 'own' ? (this.mine ? this.mine.id : null) : hit.object.userData.carId
+      this.select(id)
+    },
+    glowTexture (T, inner, outer) {
+      const c = document.createElement('canvas'); c.width = c.height = 128
+      const g = c.getContext('2d')
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+      gr.addColorStop(0, inner); gr.addColorStop(1, outer)
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128)
+      const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace
+      return t
+    },
+    roadCanvas () {
+      const S = this.S3; const pxm = 24
+      const W = Math.round(S.LANE_W * S.LANES * pxm); const H = Math.round(S.TILE_M * pxm)
+      const c = document.createElement('canvas'); c.width = W; c.height = H
+      const g = c.getContext('2d')
+      g.fillStyle = '#23272e'; g.fillRect(0, 0, W, H)
+      for (let i = 0; i < 1400; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.012 + 0.03 * Math.random()).toFixed(3) + ')'; g.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5) }
+      const lw = 0.15 * pxm
+      g.fillStyle = 'rgba(214,220,228,.85)'
+      g.fillRect(0.35 * pxm, 0, lw, H); g.fillRect(W - 0.35 * pxm - lw, 0, lw, H)
+      for (let i = 1; i < S.LANES; i++) g.fillRect(i * S.LANE_W * pxm - lw / 2, 0, lw, S.DASH_M * pxm)
+      return c
+    },
+    chevronCanvas () {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64
+      const g = c.getContext('2d')
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, 0, 64, 64)
+      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'
+      g.beginPath(); g.moveTo(16, 40); g.lineTo(32, 24); g.lineTo(48, 40); g.stroke()
+      return c
+    },
+    buildShared (t3) {
+      const { T } = t3
+      const W = 1.82
+      const body = new T.Shape()
+      body.moveTo(-2.05, 0.34); body.lineTo(2.02, 0.34); body.lineTo(2.1, 0.74)
+      body.quadraticCurveTo(2.06, 0.97, 1.55, 1.0); body.lineTo(-1.8, 1.03)
+      body.quadraticCurveTo(-2.12, 1.0, -2.1, 0.78); body.lineTo(-2.05, 0.34)
+      const bg = new T.ExtrudeGeometry(body, { depth: W - 0.24, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 4, curveSegments: 10 })
+      bg.translate(0, 0, -(W - 0.24) / 2); bg.rotateY(Math.PI / 2)
+      const cab = new T.Shape()
+      cab.moveTo(-1.6, 0.98); cab.lineTo(1.0, 0.98); cab.quadraticCurveTo(0.55, 1.5, 0.22, 1.53)
+      cab.lineTo(-1.15, 1.53); cab.quadraticCurveTo(-1.48, 1.5, -1.6, 0.98)
+      const cg = new T.ExtrudeGeometry(cab, { depth: W - 0.5, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3, curveSegments: 10 })
+      cg.translate(0, 0, -(W - 0.5) / 2); cg.rotateY(Math.PI / 2)
+      const wheel = new T.CylinderGeometry(0.34, 0.34, 0.26, 20); wheel.rotateZ(Math.PI / 2)
+      const arrow = new T.Shape(); arrow.moveTo(-0.6, 0); arrow.lineTo(0, 1); arrow.lineTo(0.6, 0); arrow.lineTo(0, 0.35); arrow.lineTo(-0.6, 0)
+      const ring = (a, b, n) => { const g = new T.RingGeometry(a, b, n); g.rotateX(-Math.PI / 2); return g }
+      t3.geo = {
+        body: bg, cab: cg, wheel, light: new T.BoxGeometry(0.5, 0.1, 0.06),
+        blob: new T.PlaneGeometry(2.7, 5.4).rotateX(-Math.PI / 2), halo: new T.PlaneGeometry(4.6, 7.4).rotateX(-Math.PI / 2),
+        arrow: new T.ShapeGeometry(arrow).rotateX(-Math.PI / 2), selRing: ring(3.0, 3.25, 64),
+        roof: new T.BoxGeometry(W - 0.66, 0.05, 1.25)
+      }
+      t3.mat = {
+        glass: new T.MeshStandardMaterial({ color: 0x26364a, roughness: 0.15, metalness: 0.5 }),
+        wheel: new T.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.8 }),
+        head: new T.MeshBasicMaterial({ color: 0xf2f6ff }),
+        tail: new T.MeshBasicMaterial({ color: 0xff3b3b }),
+        blob: new T.MeshBasicMaterial({ map: this.glowTexture(T, 'rgba(0,0,0,.75)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }),
+        sel: new T.MeshBasicMaterial({ color: 0xf5f7fa, transparent: true, opacity: 0.9, depthWrite: false })
+      }
+      t3.glowTex = this.glowTexture(T, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)')
+      // your own OBU vehicle is always green, every other vehicle always blue;
+      // the glow under a car shows the OBU warning (amber / red)
+      t3.col = {
+        body: { own: 0x4fdcaa, oth: 0x55b4ff, off: 0x5d6572 },
+        glow: { own: 0x35d49a, oth: 0x36a9ff, warn: 0xffb547, crit: 0xff4545, off: 0x5d6572 }
+      }
+    },
+    buildWorld (t3) {
+      const { T, scene, renderer } = t3
+      const S = this.S3; const RW = S.LANE_W * S.LANES
+      const ground = new T.Mesh(new T.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0x0f1216, roughness: 1 }))
+      ground.position.y = -0.03; scene.add(ground)
+      const tex = new T.CanvasTexture(this.roadCanvas())
+      tex.colorSpace = T.SRGBColorSpace; tex.wrapT = T.RepeatWrapping; tex.repeat.set(1, S.ROAD_LEN_M / S.TILE_M)
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy()
+      scene.add(new T.Mesh(new T.PlaneGeometry(RW, S.ROAD_LEN_M).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex, roughness: 0.92 })))
+      t3.roadTex = tex
+      const walkM = new T.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.9 })
+      const walkG = new T.BoxGeometry(3.2, 0.18, S.ROAD_LEN_M)
+      for (const s of [-1, 1]) { const w = new T.Mesh(walkG, walkM); w.position.set(s * (RW / 2 + 1.6), 0.09, 0); scene.add(w) }
+      // illustrative city blocks and street lamps; they scroll past at your real speed
+      const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x) }
+      const bldM = new T.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.85 })
+      const winM = new T.MeshBasicMaterial({ color: 0x1e2531 })
+      const poleG = new T.CylinderGeometry(0.07, 0.09, 6.5, 8); const poleM = new T.MeshStandardMaterial({ color: 0x3a414c, roughness: 0.6 })
+      const lampG = new T.BoxGeometry(0.9, 0.12, 0.3); const lampM = new T.MeshBasicMaterial({ color: 0xd8ecff })
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 28; i++) {
+          const h = 5 + 14 * hash(i * 7 + (s > 0 ? 3 : 11)); const dx = 9 + 8 * hash(i * 3 + s); const dz = 13 + 6 * hash(i * 5 + 2 * s)
+          const b = new T.Group()
+          const box = new T.Mesh(new T.BoxGeometry(dx, h, dz), bldM); box.position.y = h / 2; b.add(box)
+          const face = new T.Mesh(new T.PlaneGeometry(dz * 0.8, h * 0.6), winM)
+          face.rotation.y = -s * Math.PI / 2; face.position.set(-s * (dx / 2 + 0.02), h / 2, 0); b.add(face)
+          b.position.set(s * (RW / 2 + 3.2 + 6 + dx / 2), 0, -S.SPAN_M + i * (2 * S.SPAN_M / 28))
+          scene.add(b); t3.scroll.push(b)
+        }
+        for (let i = 0; i < 20; i++) {
+          const p = new T.Group()
+          const pole = new T.Mesh(poleG, poleM); pole.position.y = 3.25; p.add(pole)
+          const lamp = new T.Mesh(lampG, lampM); lamp.position.set(-s * 0.4, 6.5, 0); p.add(lamp)
+          p.position.set(s * (RW / 2 + 0.8), 0, -S.SPAN_M + i * (2 * S.SPAN_M / 20) + 7)
+          scene.add(p); t3.scroll.push(p)
+        }
+      }
+      // zones around your car (geometry rebuilt when the radius changes)
+      const zm = (c, o) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false })
+      t3.zones = { crit: new T.Mesh(new T.BufferGeometry(), zm(0xff4545, 0.08)), warn: new T.Mesh(new T.BufferGeometry(), zm(0xffb547, 0.045)), critL: new T.Mesh(new T.BufferGeometry(), zm(0xff4545, 0.75)), warnL: new T.Mesh(new T.BufferGeometry(), zm(0xffb547, 0.7)), safeL: new T.Mesh(new T.BufferGeometry(), zm(0x35d49a, 0.5)) }
+      Object.values(t3.zones).forEach((z, i) => { z.position.y = 0.03 + i * 0.003; z.renderOrder = 1; scene.add(z) })
+      // path strip ahead of your car
+      const ct = new T.CanvasTexture(this.chevronCanvas()); ct.wrapT = T.RepeatWrapping; ct.colorSpace = T.SRGBColorSpace
+      t3.path = new T.Mesh(new T.PlaneGeometry(2.3, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: ct, color: 0x35d49a, transparent: true, opacity: 0.55, depthWrite: false }))
+      t3.path.position.y = 0.05; t3.path.renderOrder = 2; scene.add(t3.path)
+    },
+    buildCar (t3, own) {
+      const { T, geo, mat } = t3
+      const g = new T.Group()
+      const bodyM = new T.MeshStandardMaterial({ color: own ? t3.col.body.own : t3.col.body.oth, roughness: 0.35, metalness: 0.2 })
+      const haloM = new T.MeshBasicMaterial({ map: t3.glowTex, color: own ? t3.col.glow.own : t3.col.glow.oth, transparent: true, opacity: 0.5, depthWrite: false, blending: T.AdditiveBlending })
+      const arrowM = new T.MeshBasicMaterial({ color: own ? t3.col.glow.own : t3.col.glow.oth, transparent: true, opacity: 0.85, depthWrite: false })
+      const add = (geom, m, x, y, z, pick) => { const o = new T.Mesh(geom, m); o.position.set(x, y, z); o.userData.pick = !!pick; g.add(o); return o }
+      add(geo.blob, mat.blob, 0, 0.02, 0)
+      const halo = add(geo.halo, haloM, 0, 0.025, 0); halo.renderOrder = 3
+      add(geo.body, bodyM, 0, 0, 0, true)
+      add(geo.cab, mat.glass, 0, 0, 0, true)
+      add(geo.roof, bodyM, 0, 1.6, 0.46, true)
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(geo.wheel, mat.wheel, sx * 0.83, 0.34, sz * 1.35)
+      for (const sx of [-1, 1]) { add(geo.light, mat.head, sx * 0.55, 0.78, -2.17); add(geo.light, mat.tail, sx * 0.55, 0.82, 2.17) }
+      const arrow = add(geo.arrow, arrowM, 0, 0.05, -2.6); arrow.renderOrder = 3
+      const ring = add(geo.selRing, mat.sel, 0, 0.04, 0); ring.visible = false
+      g.userData = { bodyM, haloM, arrowM, halo, arrow, ring, tx: 0, tz: 0, th: 0, cls: '' }
+      return g
+    },
+    // kind: 'own' | 'oth' | 'off' (body + arrow colour); warning: 'safe' | 'warn' | 'crit' (glow colour)
+    setStatus (car, kind, warning) {
+      const u = car.userData
+      const key = kind + '/' + warning
+      if (u.cls === key) return
+      u.cls = key
+      const t3 = this.$_t3
+      u.bodyM.color.setHex(t3.col.body[kind])
+      u.arrowM.color.setHex(t3.col.glow[kind])
+      u.haloM.color.setHex(warning === 'warn' || warning === 'crit' ? t3.col.glow[warning] : t3.col.glow[kind])
+    },
+    setArrow (car, speedMs) {
+      const a = car.userData.arrow
+      if (speedMs === null || speedMs < 0.3) { a.visible = false; return }
+      a.visible = true
+      a.scale.set(0.9, 1, Math.min(6, 1.4 + speedMs * 0.4))
+    },
+    setZones (t3, rc, rw) {
+      const z = t3.zone
+      if (Math.abs(rc - z.bc) < 0.2 && Math.abs(rw - z.bw) < 0.2) return
+      z.bc = rc; z.bw = rw
+      const { T } = t3
+      const ring = (a, b) => new T.RingGeometry(a, b, 96).rotateX(-Math.PI / 2)
+      const set = (m, g) => { m.geometry.dispose(); m.geometry = g }
+      set(t3.zones.crit, new T.CircleGeometry(rc, 96).rotateX(-Math.PI / 2))
+      set(t3.zones.warn, ring(rc, rw))
+      set(t3.zones.critL, ring(Math.max(0, rc - 0.18), rc))
+      set(t3.zones.warnL, ring(Math.max(0, rw - 0.18), rw))
+      set(t3.zones.safeL, ring(rw + 0.6, rw + 0.8))
+    },
+    frame () {
+      const t3 = this.$_t3
+      if (!t3) return
+      t3.raf = requestAnimationFrame(this.$_frame)
+      const now = performance.now(); const dt = Math.min(0.1, (now - t3.last) / 1000); t3.last = now
+      const k = t3.reduce ? 1 : 1 - Math.exp(-dt * 6)
+      const S = this.S3; const p = this.p3; const me = this.mine
+      const live = !!(this.online && me && me.online)
+      const v = live && me.speed !== null && me.speed !== undefined ? me.speed / 3.6 : 0
+      const rad = Math.PI / 180
+      const tone = this.view.tone
+      const toneHex = { green: 0x35d49a, amber: 0xffb547, red: 0xff4545, sos: 0xff4545, off: 0x5d6572 }[tone] || 0x5d6572
+      const pulse = t3.reduce ? 1 : 0.6 + 0.4 * Math.sin(now / 90)
+
+      // world scrolls past at your real speed (lane marks, buildings, lamps)
+      if (!t3.reduce && v > 0) {
+        t3.travel += v * dt
+        t3.roadTex.offset.y = (t3.travel / S.TILE_M) % 1
+        for (const o of t3.scroll) { o.position.z += v * dt; if (o.position.z > S.SPAN_M) o.position.z -= 2 * S.SPAN_M }
+      }
+
+      // your car: always in the centre
+      const own = t3.own
+      this.setStatus(own, live ? 'own' : 'off', tone === 'amber' ? 'warn' : (tone === 'red' || tone === 'sos' ? 'crit' : 'safe'))
+      own.userData.haloM.opacity = (tone === 'red' || tone === 'sos') ? 0.45 + 0.35 * pulse : 0.55
+      this.setArrow(own, live ? v : null)
+      own.userData.ring.visible = live && this.sel === me.id
+
+      // nearby vehicles: real GPS offset from you, real heading relative to yours
+      const want = new Set()
+      let fA = 0; let fB = 0; let fS = 0; let ahead = null
+      for (const c of (p.ok ? p.cars : [])) {
+        want.add(c.id)
+        const f = c.d > S.RANGE_M ? S.RANGE_M / c.d : 1
+        const tx = c.right * f; const tz = -c.fwd * f; const th = -c.relH * rad
+        let car = t3.cars.get(c.id)
+        if (!car) {
+          car = this.buildCar(t3, false)
+          car.traverse((o) => { o.userData.carId = c.id })
+          car.position.set(tx, 0, tz); car.rotation.y = th
+          t3.scene.add(car); t3.cars.set(c.id, car)
+        }
+        Object.assign(car.userData, { tx, tz, th })
+        this.setStatus(car, 'oth', c.cls)
+        this.setArrow(car, c.speedMs)
+        car.userData.haloM.opacity = c.cls === 'crit' ? 0.4 + 0.45 * pulse : (c.cls === 'warn' ? 0.6 : 0.4)
+        car.userData.ring.visible = this.sel === c.id
+        fA = Math.max(fA, -tz); fB = Math.max(fB, tz); fS = Math.max(fS, Math.abs(tx))
+        if (c.fwd > 0 && Math.abs(c.right) < S.LANE_W / 2 && (!ahead || c.fwd < ahead)) ahead = c.fwd
+      }
+      for (const [id, car] of t3.cars) {
+        if (want.has(id)) continue
+        car.userData.bodyM.dispose(); car.userData.haloM.dispose(); car.userData.arrowM.dispose()
+        t3.scene.remove(car); t3.cars.delete(id)
+      }
+      for (const car of t3.cars.values()) {
+        const u = car.userData
+        car.position.x += (u.tx - car.position.x) * k
+        car.position.z += (u.tz - car.position.z) * k
+        const dh = Math.atan2(Math.sin(u.th - car.rotation.y), Math.cos(u.th - car.rotation.y))
+        car.rotation.y += dh * k
+      }
+
+      // zones: distance you cover in TTC_CRITICAL_S / TTC_CAUTION_S at your current speed
+      const zv = live && me.gpsValid
+      Object.values(t3.zones).forEach((z) => { z.visible = zv })
+      if (zv) {
+        const rc = Math.max(S.ZONE_MIN_CRIT_M, v * this.cfg.TTC_CRITICAL_S)
+        const rw = Math.max(rc + S.ZONE_MIN_GAP_M, v * this.cfg.TTC_CAUTION_S)
+        t3.zone.c += (rc - t3.zone.c) * k; t3.zone.w += (rw - t3.zone.w) * k
+        this.setZones(t3, t3.zone.c, t3.zone.w)
+        t3.zones.crit.material.opacity = (tone === 'red' || tone === 'sos') ? 0.08 + 0.1 * pulse : 0.08
+      }
+
+      // path strip: up to the vehicle ahead in your lane, coloured by your safety level
+      t3.path.visible = live
+      if (live) {
+        const len = Math.max(2, ahead !== null ? Math.min(S.RANGE_M, ahead) - 4.6 : S.PATH_DEFAULT_M)
+        t3.path.scale.z = len; t3.path.position.z = -(2.4 + len / 2)
+        t3.path.material.color.setHex(toneHex)
+        t3.path.material.map.repeat.y = len / 3
+        if (!t3.reduce && v > 0.3) { t3.flow -= dt * Math.max(0.8, v / 3); t3.path.material.map.offset.y = t3.flow % 1 }
+      }
+
+      // camera orbits your car (always the centre of the view) and zooms out to keep every vehicle visible
+      const cam = t3.cam
+      // keep every placed vehicle in frame. Tilted view: the road ahead is foreshortened, so vehicles
+      // ahead need less zoom-out than vehicles behind. Top view: half the view height is about R * tan(20 deg).
+      const top = this.camMode === 'top'
+      const need = top ? (Math.max(fA, fB, fS * 0.7) + 10) * 2.2 : Math.max(fA * 1.15, fB * 2.4, fS * 2.2) + 18
+      const R0 = Math.max(34, Math.min(260, need)) * cam.zoom
+      cam.R += (R0 - cam.R) * (t3.reduce ? 1 : k * 0.6)
+      cam.el += ((top ? 88 : 36) - cam.el) * k
+      const el = cam.el * rad
+      t3.camera.position.set(Math.sin(cam.yaw) * Math.cos(el) * cam.R, Math.sin(el) * cam.R, Math.cos(cam.yaw) * Math.cos(el) * cam.R)
+      t3.camera.lookAt(0, 0, 0)
+
+      t3.renderer.render(t3.scene, t3.camera)
+
+      // label of the selected vehicle follows it on screen
+      const lab = this.$refs.sel
+      if (lab) {
+        const sc = this.sel === null ? null : (me && this.sel === me.id ? own : t3.cars.get(this.sel))
+        if (sc && this.selInfo) {
+          const q = t3.v3.set(sc.position.x, 2.6, sc.position.z).project(t3.camera)
+          if (q.z < 1) {
+            lab.style.transform = 'translate(' + ((q.x * 0.5 + 0.5) * t3.el.clientWidth).toFixed(1) + 'px,' + ((-q.y * 0.5 + 0.5) * t3.el.clientHeight).toFixed(1) + 'px) translate(-50%, -100%)'
+            lab.style.opacity = '1'
+          } else lab.style.opacity = '0'
+        } else lab.style.opacity = '0'
+      }
+    },
+    disposeScene () {
+      const t3 = this.$_t3
+      if (!t3) return
+      this.$_t3 = null
+      cancelAnimationFrame(t3.raf)
+      if (t3.ro) t3.ro.disconnect()
+      t3.scene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose()
+        const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : [])
+        ms.forEach((m) => { if (m.map) m.map.dispose(); m.dispose() })
+      })
+      t3.glowTex.dispose()
+      t3.renderer.dispose()
+      t3.renderer.forceContextLoss()
+      t3.renderer.domElement.remove()
     }
   }
 }
 </script>
 
 <style>
-.hud { --tc: #22c55e; position: relative; display: flex; flex-direction: column; gap: 14px; min-height: calc(100vh - 110px); padding: 16px 18px; border-radius: 22px; color: #e8eef8; font-family: var(--font);
-  background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--tc) 26%, transparent) 0%, transparent 55%), linear-gradient(180deg, #070c18 0%, #04070f 100%);
-  border: 1px solid color-mix(in srgb, var(--tc) 45%, transparent); box-shadow: inset 0 0 60px color-mix(in srgb, var(--tc) 12%, transparent), 0 10px 30px rgba(0, 0, 0, .4); transition: border-color .3s, box-shadow .3s; }
-.hud:fullscreen { border-radius: 0; min-height: 100vh; }
-.hud.t-green { --tc: #22c55e; } .hud.t-amber { --tc: #f59e0b; } .hud.t-red { --tc: #ef4444; } .hud.t-sos { --tc: #ef4444; } .hud.t-off { --tc: #64748b; }
-.hud.t-sos, .hud.t-red { animation: hud-pulse 1s infinite; }
-@keyframes hud-pulse { 50% { box-shadow: inset 0 0 120px rgba(239, 68, 68, .35), 0 10px 30px rgba(0, 0, 0, .4); } }
-.hud-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.hud-seg { display: inline-flex; align-items: center; gap: 4px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); border-radius: 999px; padding: 4px; }
-.hud-seg-l { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: #8a9bb8; padding: 0 8px 0 10px; }
-.hud-seg button { border: 0; background: none; color: #cbd5e1; font: 600 14px var(--font); padding: 7px 14px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
-.hud-seg button i { width: 9px; height: 9px; border-radius: 50%; }
-.hud-seg button.on { background: #fff; color: #0b1324; }
-.hud-ind { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hud-ind > span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; letter-spacing: .06em; padding: 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
-.hud-ind > span.ok { color: #4ade80; } .hud-ind > span.bad { color: #f87171; }
-.hud-ind > span.sim { color: #fbbf24; background: rgba(245, 158, 11, .14); }
-.hud-btn { width: 38px; height: 38px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); color: #cbd5e1; display: grid; place-items: center; cursor: pointer; }
-.hud-btn.on { color: #fff; border-color: var(--tc); background: color-mix(in srgb, var(--tc) 22%, transparent); }
+/* In-car display: always dark (like a real instrument cluster). Palette: #080A0F / #11151D, blue #36A9FF,
+   safe #35D49A, warning #FFB547, danger #FF4545, text #F5F7FA. Colour is used only for state. */
+.hud { --tc: #35d49a; --hb: #080a0f; --hp: #11151d; --hp2: #161b25; --hl: rgba(255, 255, 255, .08); --ht: #f5f7fa; --hm: #a3adbb; --hf: #8892a1; --ha: #36a9ff;
+  --ok: #35d49a; --wa: #ffb547; --cr: #ff4545;
+  position: relative; display: flex; flex-direction: column; gap: 14px; min-height: calc(100vh - 104px); padding: 14px; border-radius: 16px; color: var(--ht); font-family: var(--font);
+  background: var(--hb); border: 1px solid var(--hl); font-feature-settings: "tnum"; }
+.hud:fullscreen { border-radius: 0; min-height: 100vh; padding: 16px; overflow: auto; }
+.hud.t-green { --tc: var(--ok); } .hud.t-amber { --tc: var(--wa); } .hud.t-red, .hud.t-sos { --tc: var(--cr); } .hud.t-off { --tc: #7f8a99; }
+.hud button:focus-visible { outline: 2px solid var(--ha); outline-offset: 2px; }
 
-.hud-alert { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 16px 20px; border-radius: 18px; text-align: left;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tc) 22%, transparent), transparent); border-top: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
-.hud .hud-alert-ic { font-size: clamp(52px, 6vw, 84px) !important; width: auto; height: auto; color: var(--tc); filter: drop-shadow(0 0 14px var(--tc)); }
-.hud-word { font-size: clamp(44px, 7vw, 96px); font-weight: 900; line-height: .95; letter-spacing: .02em; color: #fff; text-shadow: 0 0 30px color-mix(in srgb, var(--tc) 60%, transparent); }
-.hud-sub { font-size: clamp(16px, 1.8vw, 24px); color: #cbd5e1; margin-top: 6px; }
+/* ---- the 3D scene ---- */
+.dv { position: relative; height: clamp(480px, calc(100vh - 150px), 900px); border-radius: 14px; overflow: hidden; background: #0b0e13; border: 1px solid var(--hl); }
+.hud:fullscreen .dv { height: calc(100vh - 32px); }
+/* full screen = driving mode: only the scene; vehicle details appear when a car is tapped */
+.hud:fullscreen .hud-low { display: none; }
+.dv-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.dv-stage:active { cursor: grabbing; }
+.dv-stage canvas { display: block; }
+.dv-glass { background: rgba(14, 18, 25, .74); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--hl); border-radius: 14px; }
 
-.hud-main { flex: 1; display: grid; grid-template-columns: 1fr 1.05fr 1fr; gap: 14px; min-height: 0; }
-.hud-panel { background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
-.hud-cap { font-size: 12.5px; color: #8a9bb8; margin-top: 4px; text-align: center; }
-.hud-cap span { font-size: 10px; font-weight: 700; color: #67e8f9; border: 1px solid rgba(103, 232, 249, .4); border-radius: 5px; padding: 0 4px; margin-left: 4px; }
-.hud-gauge { width: 100%; max-width: 330px; }
-.g-bg { fill: none; stroke: rgba(255, 255, 255, .08); stroke-width: 14; stroke-linecap: round; }
-.g-fg { fill: none; stroke: var(--tc); stroke-width: 14; stroke-linecap: round; filter: drop-shadow(0 0 6px var(--tc)); transition: d .4s; }
-.g-tick { stroke: rgba(255, 255, 255, .35); stroke-width: 2; }
-.g-tl { fill: #8a9bb8; font: 600 10px var(--font); text-anchor: middle; }
-.g-val { fill: #fff; font: 800 54px var(--font); text-anchor: middle; }
-.g-unit { fill: #8a9bb8; font: 600 14px var(--font); text-anchor: middle; }
+.dv-tl { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: calc(50% - 180px); }
+.dv-speed { display: flex; align-items: stretch; border-radius: 14px; overflow: hidden; border: 1px solid var(--hl); background: rgba(14, 18, 25, .8); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.dv-sv { padding: 6px 14px 6px 16px; font-size: 40px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; }
+.dv-sv small { font-size: 13px; font-weight: 500; color: var(--hm); margin-left: 5px; letter-spacing: 0; }
+.dv-lvl { display: grid; place-items: center; padding: 0 16px; background: var(--tc); color: #0a0f14; font-size: 15px; font-weight: 700; transition: background .25s; }
+.dv-drv { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13.5px; font-weight: 600; min-height: 44px; }
+.dv-drv i, .dv-seg button i { width: 8px; height: 8px; border-radius: 50%; }
+.dv-seg { padding: 4px; gap: 2px; }
+.dv-seg button { border: 0; background: none; color: var(--hm); font: 600 13.5px var(--font); padding: 6px 12px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; transition: background .15s, color .15s; }
+.dv-seg button:hover { color: var(--ht); }
+.dv-seg button.on { background: rgba(255, 255, 255, .1); color: var(--ht); }
 
-.hud-radar { width: 100%; max-height: 420px; }
-.r-road { fill: rgba(148, 163, 184, .10); }
-.r-edge { stroke: rgba(226, 232, 240, .55); stroke-width: 2.5; }
-.r-lane { stroke: rgba(226, 232, 240, .45); stroke-width: 2; stroke-dasharray: 14 16; animation: hud-lane 1s linear infinite; }
-@keyframes hud-lane { to { stroke-dashoffset: -30; } }
-.r-ring { stroke: rgba(103, 232, 249, .22); stroke-width: 1; stroke-dasharray: 3 4; }
-.r-rt { fill: rgba(103, 232, 249, .65); font: 600 9px var(--font); }
-.r-glow { fill: none; stroke-width: 3; opacity: .9; }
-.r-glow.green { stroke: #22c55e; } .r-glow.amber { stroke: #f59e0b; } .r-glow.red, .r-glow.sos { stroke: #ef4444; animation: hud-blink .6s infinite; } .r-glow.off { stroke: #64748b; }
-@keyframes hud-blink { 50% { opacity: .2; } }
-.r-otxt text { fill: #fff; font: 700 13px var(--font); text-anchor: middle; paint-order: stroke; stroke: #04070f; stroke-width: 4px; }
-.r-me { fill: #cbd5e1; font: 800 11px var(--font); text-anchor: middle; letter-spacing: .15em; }
+.dv-alert { position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 12px 20px 12px 14px; min-width: 300px; max-width: min(520px, calc(100% - 32px)); border-top: 3px solid var(--tc); transition: border-color .25s; }
+.dv-alert-ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; color: var(--tc); background: color-mix(in srgb, var(--tc) 16%, transparent); }
+.dv-word { font-size: clamp(22px, 2.4vw, 32px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
+.dv-sub { font-size: 14px; color: var(--hm); margin-top: 2px; }
+.hud.t-red .dv-alert, .hud.t-sos .dv-alert { animation: dv-pulse 1s ease-in-out infinite; }
+@keyframes dv-pulse { 50% { background: rgba(80, 18, 20, .82); } }
 
-.hud-info { gap: 10px; align-items: stretch; justify-content: flex-start; }
-.hud-tile { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07); border-radius: 14px; padding: 12px 14px; }
-.hud-tl { font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: #8a9bb8; font-weight: 700; }
-.hud-tv { font-size: clamp(34px, 3.6vw, 50px); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.hud-tv small { font-size: 16px; color: #8a9bb8; margin-left: 4px; font-weight: 600; }
-.hud-tv.warn { color: #fbbf24; } .hud-tv.crit { color: #f87171; }
-.hud-tv2 { font-size: 22px; font-weight: 800; }
-.hud-th { font-size: 12px; color: #8a9bb8; margin-top: 2px; }
-.hud-comp { display: flex; align-items: center; gap: 14px; }
-.hud-comp svg { width: 64px; height: 64px; flex: none; }
-.c-ring { fill: none; stroke: rgba(255, 255, 255, .18); stroke-width: 2; }
-.c-n { fill: #f87171; font: 800 9px var(--font); text-anchor: middle; }
-.c-arrow { fill: var(--tc); }
+.dv-l { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.dv-stat { display: flex; align-items: center; gap: 12px; padding: 8px 10px; }
+.dv-stat .v-icon { color: var(--hm); }
+.dv-stat b { display: block; font-size: 24px; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; }
+.dv-stat b small { font-size: 12px; color: var(--hm); margin-left: 3px; font-weight: 500; }
+.dv-stat b.warn { color: var(--wa); } .dv-stat b.crit { color: var(--cr); }
+.dv-stat span { font-size: 12px; color: var(--hf); }
 
+/* controls sit top-right so the legend (bottom-right) can never cover them */
+.dv-r { position: absolute; z-index: 4; right: 16px; top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.dv-btn { width: 48px; height: 48px; border-radius: 14px; border: 1px solid var(--hl); background: rgba(14, 18, 25, .74); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--hm); display: grid; place-items: center; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.dv-btn:hover { color: var(--ht); background: rgba(30, 36, 47, .85); }
+.dv-btn.on { color: var(--ha); border-color: rgba(54, 169, 255, .5); }
+
+.dv-bl { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 14px; padding: 10px 16px 10px 10px; }
+.dv-comp { width: 52px; height: 52px; flex: none; }
+.c-ring { fill: none; stroke: #313846; stroke-width: 2; }
+.c-n { fill: var(--hm); font: 700 9px var(--font); text-anchor: middle; }
+.c-arrow { fill: var(--ha); }
+.c-rot { transition: transform .5s cubic-bezier(.2, 0, 0, 1); }
+.dv-head { font-size: 16px; font-weight: 600; }
+.dv-ind { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.dv-ind > span { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: rgba(255, 255, 255, .05); color: var(--hm); }
+.dv-ind > span i { width: 6px; height: 6px; border-radius: 50%; background: var(--hf); }
+.dv-ind > span.ok i { background: var(--ok); } .dv-ind > span.bad i { background: var(--cr); } .dv-ind > span.bad { color: #ffb0b0; }
+.dv-ind > span.sim { color: var(--wa); background: rgba(255, 181, 71, .12); letter-spacing: .04em; }
+
+.dv-br { position: absolute; right: 16px; bottom: 16px; padding: 10px 14px; max-width: 340px; }
+.dv-more { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 0; min-height: 32px; border: 0; background: none; color: var(--hm); font: 600 12px var(--font); cursor: pointer; }
+.dv-more:hover { color: var(--ht); }
+.dv-leg { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; }
+.dv-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.dv-leg i { width: 12px; height: 12px; border-radius: 50%; }
+.z-crit { background: rgba(255, 69, 69, .35); box-shadow: inset 0 0 0 2px var(--cr); }
+.z-warn { background: rgba(255, 181, 71, .25); box-shadow: inset 0 0 0 2px var(--wa); }
+.z-safe { box-shadow: inset 0 0 0 2px var(--ok); }
+.dv-leg2 { margin-top: 6px; }
+.c-own { background: var(--ok); } .c-oth { background: var(--ha); }
+.dv-note { font-size: 11.5px; color: var(--hf); margin-top: 6px; line-height: 1.4; }
+
+.dv-tag { position: absolute; z-index: 2; left: 0; top: 0; opacity: 0; pointer-events: none; padding: 7px 12px; border-radius: 10px; background: rgba(14, 18, 25, .9); border: 1px solid var(--hl); border-left: 3px solid var(--ok); white-space: nowrap; transition: opacity .15s; will-change: transform; }
+.dv-tag.own { border-left-color: var(--ok); } .dv-tag.oth { border-left-color: var(--ha); }
+.dv-tag-n { font-size: 14px; font-weight: 700; }
+.dv-tag-l { font-size: 12px; color: var(--hm); }
+
+.dv-msg { position: absolute; left: 50%; top: 68%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 12px; background: rgba(14, 18, 25, .85); border: 1px solid var(--hl); color: var(--hm); font-size: 14px; max-width: calc(100% - 32px); text-align: center; pointer-events: none; }
+.dv-msg.soft { top: auto; bottom: 96px; }
+
+/* ---- below the scene ---- */
+.hud-low { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+.hud-panel { background: var(--hp); border: 1px solid var(--hl); border-radius: 14px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.hud-ph { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--hf); }
+.hud-ph-r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.hud-empty { color: var(--hm); font-size: 14px; padding: 8px 0; }
+.hud-rows { display: flex; flex-direction: column; gap: 8px; }
+.hud-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; grid-template-areas: "dot n d" ". w1 w1" ". w2 w2"; column-gap: 10px; row-gap: 2px; align-items: center; text-align: left; font: inherit; color: var(--ht); background: var(--hp2); border: 1px solid var(--hl); border-radius: 12px; padding: 10px 14px; cursor: pointer; min-height: 44px; transition: border-color .15s, background .15s; }
+.hud-row:hover { background: #1b212c; }
+.hud-row.sel { border-color: rgba(255, 255, 255, .35); }
+.hud-row.warn { border-color: rgba(255, 181, 71, .6); } .hud-row.crit { border-color: rgba(255, 69, 69, .7); }
+.hud-row-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.hud-row-dot.warn { background: var(--wa); } .hud-row-dot.crit { background: var(--cr); }
+.hud-row-n { grid-area: n; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-row-d { grid-area: d; font-weight: 600; font-size: 18px; }
+.hud-row-w { font-size: 12.5px; color: var(--hm); }
+.hud-row-w:nth-of-type(4) { grid-area: w1; } .hud-row-w:nth-of-type(5) { grid-area: w2; }
 .hud-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hud-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
-.hud-chip.ok { color: #4ade80; } .hud-chip.warn { color: #fbbf24; background: rgba(245, 158, 11, .12); } .hud-chip.crit { color: #f87171; background: rgba(239, 68, 68, .14); } .hud-chip.info { color: #7dd3fc; }
-.hud-note { margin-left: auto; font-size: 11.5px; color: #64748b; }
+.hud-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; background: var(--hp2); border: 1px solid var(--hl); color: var(--hm); }
+.hud-chip.ok .v-icon { color: var(--ok); }
+.hud-chip.warn { color: #ffd08a; border-color: rgba(255, 181, 71, .4); background: rgba(255, 181, 71, .08); }
+.hud-chip.crit { color: #ffb0b0; border-color: rgba(255, 69, 69, .45); background: rgba(255, 69, 69, .1); }
+.hud-chip.info { color: #9fd3ff; }
+.hud-th { font-size: 12.5px; color: var(--hm); }
+.hud-note { font-size: 11.5px; color: var(--hf); margin-top: auto; }
 
-@media (max-width: 1100px) { .hud-main { grid-template-columns: 1fr 1fr; } .hud-info { grid-column: span 2; flex-direction: row; flex-wrap: wrap; } .hud-info .hud-tile { flex: 1 1 200px; } }
-@media (max-width: 640px) { .hud { padding: 12px; } .hud-main { grid-template-columns: 1fr; } .hud-info { grid-column: auto; } .hud-alert { gap: 12px; } .hud-note { margin-left: 0; } }
+@media (max-width: 1024px) { .dv-tl { max-width: none; right: 16px; } .dv-alert { top: 84px; } .dv-l { top: auto; bottom: 96px; transform: none; flex-direction: row; } .dv-stat b { font-size: 20px; } .dv-br { display: none; } .hud-low { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .hud { padding: 8px; } .dv { height: clamp(460px, calc(100vh - 120px), 760px); } .dv-sv { font-size: 28px; padding: 6px 12px; } .dv-lvl { display: none; } .dv-speed { border-left: 4px solid var(--tc); } .dv-tl { flex-wrap: nowrap; left: 8px; right: 8px; top: 8px; gap: 6px; } .dv-seg button { padding: 6px 9px; } .dv-alert { top: 74px; } .dv-alert { min-width: 0; width: calc(100% - 32px); } .dv-l { left: 8px; right: 8px; justify-content: space-between; padding: 4px; } .dv-stat { padding: 6px; gap: 6px; } .dv-stat .v-icon { display: none; } .dv-bl { display: none; } .dv-r { right: 8px; top: 156px; } .dv-btn { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .hud *, .hud .dv-alert { animation: none !important; transition: none !important; } }
 </style>

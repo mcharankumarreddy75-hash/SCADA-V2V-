@@ -3,14 +3,14 @@
     <div class="vx-h1">Vehicles</div>
     <p class="vx-sub">Everything each On-Board Unit reports in its 5-per-second V2V messages. Speed, direction and position come from GPS; acceleration and tilt from the motion sensor (IMU); signal values are measured by the gateway's radio.</p>
 
-    <div v-if="!vs.length" class="vx-card"><div class="vx-empty"><v-icon icon="mdi-car-off" size="36"></v-icon>{{ !m ? 'Loading vehicle data…' : (online ? 'The gateway has not reported any vehicle yet.' : 'No data: the gateway is not connected.') }}</div></div>
+    <div v-if="!ownVs.length" class="vx-card"><div class="vx-empty"><v-icon icon="mdi-car-off" size="36"></v-icon>{{ !m ? 'Loading vehicle data…' : (online ? 'The gateway has not reported any vehicle yet.' : 'No data: the gateway is not connected.') }}</div></div>
 
     <div class="vx-grid">
-      <div v-for="v in vs" :key="v.id" class="vx-card c6 vhx" :style="{ '--vc': vColor(v.id) }">
+      <div v-for="v in ownVs" :key="v.id" class="vx-card c6 vhx" :style="{ '--vc': vColor(v.id) }">
         <div class="vhx-head">
           <div class="vhx-ic"><v-icon icon="mdi-car-side" size="30"></v-icon></div>
           <div style="flex:1;min-width:0">
-            <div class="vhx-name">Vehicle {{ v.id }}</div>
+            <div class="vhx-name">{{ v.mine ? 'My vehicle · ' + v.plate : vName(v) }}</div>
             <div class="vx-faint" style="font-size:12.5px">{{ v.isGateway ? 'OBU with SCADA gateway (reports directly)' : 'Heard by the gateway over the V2V radio' }}</div>
           </div>
           <span class="vx-badge" :class="v.online && online ? 's-ok' : 's-crit'">{{ v.online && online ? 'Online' : 'Offline' }}</span>
@@ -90,7 +90,7 @@
 <script>
 export default {
   mixins: [V2V_SHARED],
-  data () { return { segs: [{ a: 0, b: 40 / 60, c: '#22d3ee' }, { a: 40 / 60, b: 50 / 60, c: '#f59e0b' }, { a: 50 / 60, b: 1, c: '#ef4444' }] } },
+  data () { return { segs: [{ a: 0, b: 40 / 60, c: '#7d858f' }, { a: 40 / 60, b: 50 / 60, c: '#d9a520' }, { a: 50 / 60, b: 1, c: '#c8382f' }] } },
   computed: {
     span () {
       if (!this.h || this.h.t.length < 2) return '—'

@@ -74,7 +74,7 @@
         <div class="vx-kv">
           <div>Measured</div><div style="text-align:left;font-weight:500">GPS, IMU and radio readings from the vehicles</div>
           <div>Calculated</div><div style="text-align:left;font-weight:500">distance, time to collision, warning level (by the OBU)</div>
-          <div>Simulated</div><div style="text-align:left;font-weight:500">shown as SIMULATION in the header</div>
+          <div>Simulated</div><div style="text-align:left;font-weight:500">only if a board is flashed with firmware SIM_MODE; shown as SIM in the header</div>
         </div></div></div>
     </div>
   </div>
@@ -105,8 +105,9 @@ export default {
           ['SCADA live map, vehicle data, alarms', 'implemented', 'Node-RED polls the gateway 4 times a second over Modbus RTU and raises alarms on safety events.'],
           ['SCADA commands to vehicles', 'implemented', 'Hazard alert, speed advisory, clear SOS, buzzer test and ping, relayed over the V2V radio; vehicles reply with an ACK.'],
           ['Event and telemetry recording', 'implemented', 'SQLite historian: telemetry once per second per vehicle, every alarm with time, location and acknowledgement; CSV export.'],
+          ['Vehicle owner accounts and Family SOS', 'implemented', 'Owners register with their vehicle number and OBU unit and see their own vehicle; other vehicles appear without details (number on click). A crash or rollover writes an in-app emergency message with a Google Maps link for up to two family numbers (Family SOS inbox on the start page). No SMS is sent. Tested on the PC only.'],
           ['Battery monitoring', 'implemented', 'Battery level shared as a percentage with a low-battery flag.'],
-          ['Indoor simulation mode', 'implemented', 'Firmware simulation mode and a PC gateway simulator for demos without driving.'],
+          ['Indoor simulation mode', 'implemented', 'Firmware SIM_MODE (simulated GPS) for indoor tests. The SCADA itself runs on live hardware only.'],
           ['Radio ranging, dead-reckoning, encryption', 'planned', 'Optional extras (SX1281 time-of-flight ranging, IMU dead-reckoning, message encryption). Not built.']
         ] }
       ],
@@ -130,7 +131,7 @@ export default {
 </script>
 
 <style>
-.abx-hero { padding: 22px 24px; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, var(--panel)) 0%, var(--panel) 60%); }
+.abx-hero { padding: 22px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .abx-k { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }
 .abx-t { font-size: 26px; font-weight: 800; margin: 4px 0 8px; }
 .abx-t span { color: var(--accent); }

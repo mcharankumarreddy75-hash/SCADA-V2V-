@@ -307,14 +307,18 @@ Run this (and a compile) after every code change, as CLAUDE.md requires.
 
 ---
 
-## 8. Simulator, Modbus probe and SCADA (no hardware)
+## 8. Modbus probe and SCADA
 
-### 8.1 Gateway simulator
+### 8.1 Gateway simulator (register-map test only)
 
+The SCADA runs on live hardware only and cannot use this simulator. It is kept for
+`tests/host/test_modbus_map.py` and for probing the register map without boards.
 The simulator is a Modbus TCP server with the same register map as the OBU #2 gateway (unit 1, `127.0.0.1:5020`).
 It runs a scripted scenario: vehicle 2 approaches vehicle 1 at 8 m/s, brakes to a stop 3 m behind it, and repeats.
 It also produces a hard-brake event, a hazard every 90 s, a crash on vehicle 1 every 120 s (auto-cleared
-after 30 s) and a short link loss every 180 s. Coordinates are placeholders.
+after 30 s) and a short link loss every 180 s. By default both vehicles follow the eastbound carriageway of a
+real road near the placeholder site (OpenStreetMap geometry), so they stay on the road in the satellite map;
+`--lat0/--lon0` switches to a straight east-west line through the given point.
 
 ```bash
 tools/.venv/Scripts/python.exe tools/gateway_sim.py --speedup 10
@@ -335,19 +339,37 @@ real COM port, because only one program can use it.
 
 ### 8.3 Start the SCADA
 
-Node-RED starts on port 1880. **The default source is the real gateway** (OBU #2 on USB, Modbus RTU).
+Node-RED starts on port 1880. **Live hardware only:** the source is always the real gateway (OBU #2 on USB, Modbus RTU).
 Replace COM5 with your port (find it with `serial_log.py --list`):
 ```bat
 scada\start_scada.bat COM5
 ```
 Git Bash: `scada/start_scada.sh COM5`. Without a port the launcher stops and lists the serial ports.
 
-Simulator instead (starts `tools/gateway_sim.py` too, Modbus TCP 127.0.0.1:5020):
-```bat
-scada\start_scada.bat --sim
-```
-`scada\start_demo.bat` does the same and opens the browser. The dashboard header always shows the data source:
-green **LIVE** (real gateway) or orange **SIM** (simulator, or firmware SIM_MODE).
+The dashboard header shows green **LIVE**, or orange **SIM** if the gateway runs firmware SIM_MODE (simulated GPS).
+
+### Owner accounts, operator console and Family SOS
+
+The start page http://localhost:1880/ describes the project and has the **owner login / registration**
+(name, 10-digit mobile = login ID, vehicle number, OBU unit 1 or 2, family number 1 and optional 2,
+password). One account per OBU unit. Login needs mobile number + vehicle number + password.
+
+| Who | How | Sees |
+|---|---|---|
+| Vehicle owner | log in on the start page | own vehicle in full; other vehicles as "Nearby vehicle" (position, distance, warnings only; the registration number appears when clicked); own alarms only. Communication, History, Controls and Settings are hidden. |
+| Control-room operator | "Operator console" on the start page, **only from the SCADA PC itself** (localhost) | everything, as before, including Controls and CSV export |
+| Family member | "Family SOS inbox" on the start page: their own mobile number + the owner's vehicle number | crash / rollover SOS messages with owner name, vehicle number, alert type, time and a Google Maps link |
+
+- Owners manage their account on **Profile & Settings** (click your name in the header): name, family numbers,
+  password (signs out other devices), display preferences, SOS messages sent, sign out everywhere, delete account.
+- On a new CRASH or ROLLOVER alarm the SCADA writes one in-app SOS message per registered family number
+  (`lib/v2v_owners.js`, called from the alarm flow). **No SMS is sent.**
+- Accounts and SOS messages are stored in `scada/historian/v2v.db` (tables `owners`, `sos_messages`;
+  passwords as salted scrypt hashes). Logins last 12 h and end when Node-RED restarts.
+- Dashboard pages, the worldmap page and the dashboard's live data socket need a login; `/v2v/status`,
+  `/v2v/command` and `/v2v/export.csv` are operator-only.
+- Limitation: every logged-in browser receives the same live data stream; the owner view (own vehicle in full,
+  others anonymous) is applied in the browser. The Node-RED editor (`/admin`) has no password.
 
 Pages, once the banner says the server is running (the first start takes about 20–30 s to load the palette):
 
@@ -363,11 +385,13 @@ Pages, once the banner says the server is running (the first start takes about 2
 | http://localhost:1880/dashboard/controls | Hazard alert, clear SOS, buzzer test, ping, speed advisory, target (All/1/2) |
 | http://localhost:1880/dashboard/settings | Theme, display options, connection details, thresholds from config.h |
 | http://localhost:1880/dashboard/about | Project, hardware, workflow, feature status |
+| http://localhost:1880/dashboard/profile | Owners: Profile & Settings (name, family emergency numbers, password, display preferences, SOS messages sent, sign out other devices, delete account) |
 | http://localhost:1880/worldmap | Stand-alone map |
 | http://localhost:1880/v2v/status | JSON: source, gateway status, latest decoded frame, active alarms |
 | http://localhost:1880/v2v/command?code=4&param=0&target=1 | Send a command (code 1–5, target 0 = all) |
 | http://localhost:1880/v2v/export.csv?table=telemetry | Telemetry CSV (also `table=alarms`) |
-| http://localhost:1880/ | Node-RED editor |
+| http://localhost:1880/ | Start page: project description, owner login / registration, Family SOS inbox, operator console |
+| http://localhost:1880/admin | Node-RED editor |
 
 Rebuild the flow after editing `scada/node-red/build_flows.js` (do not hand-edit `flows.json`):
 ```bash
@@ -455,7 +479,8 @@ antenna connector, TP4056 protection pads, Blue Pill flash size and clone status
 - **GPS serial object.** STM32duino core 3.1.0 has no `HardwareSerial(rx, tx)` constructor, so the GPS uses
   `Uart GPSSerial(PA3, PA2);` in `gps.cpp`.
 - **Placeholder simulation coordinates.** 17.385 N, 78.4867 E are placeholders for the simulator and SIM_MODE.
-  Replace them with the college coordinates (`config.h`, `gateway_sim.py --lat0/--lon0`).
+  Replace them with the college coordinates (`config.h`, `gateway_sim.py --lat0/--lon0`). The PC simulator's
+  default route follows a real road; firmware SIM_MODE still moves in a straight line from the placeholder point.
 - **Flash size.** The chosen board type (128 KB) is an assumption until the Blue Pill's flash size is confirmed.
 - **Third-party warning.** One `-Wimplicit-fallthrough` warning comes from TinyGPSPlus (see §6).
 - **Stale help text.** `tools/flash.py --help` still describes `--log` as "reserved for Phase 8, no other effect".
