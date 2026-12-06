@@ -57,6 +57,56 @@
     ownVs () { return this.vs.filter((v) => !v.anon) }
   },
   methods: {
+    // ---------------- Real map (MapLibre GL, served locally at /vendor/maplibre/, npm package maplibre-gl).
+    // Roads, water, parks and building heights come from OpenStreetMap vector tiles (OpenFreeMap).
+    // Used by the 3D Twin and the Driver View.
+    loadML () {
+      if (window.maplibregl) return Promise.resolve(window.maplibregl)
+      if (window.$v2vML) return window.$v2vML
+      window.$v2vML = new Promise((resolve, reject) => {
+        if (!document.getElementById('v2v-ml-css')) {
+          const css = document.createElement('link'); css.id = 'v2v-ml-css'; css.rel = 'stylesheet'; css.href = '/vendor/maplibre/maplibre-gl.css'
+          document.head.appendChild(css)
+        }
+        // MapLibre 6 ships as an ES module: import it, then hand the namespace to this (non-module) page code
+        const fail = (why) => { window.removeEventListener('v2v-ml', ok); clearTimeout(t); window.$v2vML = null; sc.remove(); reject(new Error(why)) }
+        const ok = () => { window.removeEventListener('v2v-ml', ok); clearTimeout(t); resolve(window.maplibregl) }
+        const t = setTimeout(() => fail('map library not installed (run npm install in scada/node-red)'), 10000)
+        window.addEventListener('v2v-ml', ok)
+        const sc = document.createElement('script'); sc.type = 'module'
+        sc.textContent = "import * as M from '/vendor/maplibre/maplibre-gl.mjs'; window.maplibregl = M; window.dispatchEvent(new Event('v2v-ml'))"
+        sc.onerror = () => fail('map library failed to load')
+        document.head.appendChild(sc)
+      })
+      return window.$v2vML
+    },
+    mlStyle () {
+      // road width in metres -> pixels at each zoom (512 px tiles, latitude of India ~17 N)
+      const cls = (list) => ['match', ['get', 'class'], list, true, false]
+      const major = ['motorway', 'trunk', 'primary']; const mid = ['secondary', 'tertiary']; const minor = ['minor', 'service', 'track', 'path', 'living_street', 'residential', 'unclassified', 'street']
+      const roadW = ['case', cls(major), 1, cls(mid), 0.72, 0.42]
+      // zoom must be the top-level input of the expression; the road class scales the output
+      const w = (m) => ['interpolate', ['exponential', 2], ['zoom'], 10, ['*', roadW, m * 1024 / 74800], 22, ['*', roadW, m * 4194304 / 74800]]
+      return {
+        version: 8,
+        glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+        light: { anchor: 'map', color: '#ffffff', intensity: 0.32, position: [1.3, 200, 35] },
+        sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles' } },
+        layers: [
+          { id: 'bg', type: 'background', paint: { 'background-color': '#0d1620' } },
+          { id: 'landuse', type: 'fill', source: 'omt', 'source-layer': 'landuse', paint: { 'fill-color': '#111c27' } },
+          { id: 'green', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: cls(['grass', 'wood', 'farmland']), paint: { 'fill-color': '#12301f', 'fill-opacity': 0.75 } },
+          { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': '#12301f', 'fill-opacity': 0.75 } },
+          { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#0d2b40' } },
+          { id: 'walk', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls(major.concat(mid, minor)), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#3a4757', 'line-width': w(20) } },
+          { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls(major.concat(mid, minor)), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#252f3a', 'line-width': w(14) } },
+          { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls(['rail', 'transit']), paint: { 'line-color': '#3a4552', 'line-width': 1.5, 'line-dasharray': [3, 2] } },
+          { id: 'lane', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 16, filter: cls(major.concat(mid)), paint: { 'line-color': '#d8b44a', 'line-width': 1.4, 'line-opacity': 0.8 } },
+          { id: 'building', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#223041', 60, '#3d5168'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.92 } },
+          { id: 'road-name', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: { 'text-color': '#93a7bb', 'text-halo-color': '#0d1620', 'text-halo-width': 1.5 } }
+        ]
+      }
+    },
     // One request per browser tab, shared by every page template.
     loadMe (force) {
       if (!force && window.$v2vMe) return window.$v2vMe

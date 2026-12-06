@@ -2,7 +2,9 @@
   <div ref="root" class="hud" :class="'t-' + view.tone">
     <!-- ============ 3D driving scene (the main view) ============ -->
     <section class="dv" aria-label="3D driver view">
-      <div ref="stage" class="dv-stage" role="img" :aria-label="p3Label"></div>
+      <!-- real map (OpenStreetMap roads and buildings); the drawn 3D scene below is the fallback -->
+      <div v-show="dmState !== 'off'" ref="dmap" class="dv-map" :style="{ visibility: dmState === 'ok' ? 'visible' : 'hidden' }" role="img" :aria-label="p3Label"></div>
+      <div v-show="dmState !== 'ok'" ref="stage" class="dv-stage" role="img" :aria-label="p3Label"></div>
 
       <!-- top left: speed + safety level -->
       <div class="dv-tl">
@@ -85,7 +87,8 @@
         <button type="button" class="dv-more" :aria-expanded="legendOpen" aria-controls="dvLegNote" @click="legendOpen = !legendOpen">
           <v-icon :icon="legendOpen ? 'mdi-chevron-down' : 'mdi-information-outline'" size="16"></v-icon>{{ legendOpen ? 'Hide help' : 'What do these mean?' }}</button>
         <div id="dvLegNote" v-show="legendOpen">
-          <div class="dv-note">Zones = distance you cover in that time at your speed. An amber or red glow under a car = OBU warning. Road is illustrative; vehicle positions are real GPS.</div>
+          <div class="dv-note">Zones = distance you cover in that time at your speed. An amber or red glow under a car = OBU warning.
+            {{ dmState === 'ok' ? 'Real map: roads and buildings from OpenStreetMap; every vehicle is at its real GPS position.' : 'Road is illustrative (real map ' + (dmState === 'loading' ? 'loading' : 'unavailable' + (dmErr ? ': ' + dmErr : '')) + '); vehicle positions are real GPS.' }}</div>
           <div class="dv-note">Drag to rotate · scroll to zoom · tap a car for its details</div>
         </div>
       </div>
@@ -148,6 +151,8 @@ export default {
       sel: null,
       legendOpen: false,
       err3: '',
+      dmState: 'loading',   // real map: loading | ok | off (drawn 3D scene used instead)
+      dmErr: '',
       // 3D scene constants (metres). The road is drawn for orientation only; it is not map data.
       S3: {
         LANE_W: 3.5, LANES: 5, TILE_M: 12, DASH_M: 4, ROAD_LEN_M: 640, SPAN_M: 300,
@@ -166,7 +171,9 @@ export default {
     this.$_key = (e) => { if (e.key === 'Escape') this.sel = null }
     window.addEventListener('keydown', this.$_key)
     this.$_dead = false
+    this.$_cam = { yaw: 0, zoom: 1 }     // shared by the real map and the drawn scene (drag, zoom, re-centre)
     this.initScene()
+    this.dmInit()
   },
   unmounted () {
     this.$_dead = true
@@ -174,8 +181,13 @@ export default {
     document.removeEventListener('fullscreenchange', this.$_fs)
     window.removeEventListener('keydown', this.$_key)
     this.disposeScene()
+    this.dmDestroy()
   },
   watch: {
+    m () { this.dmTarget() },
+    myId () { if (this.$_dm) this.$_dm.cam = null; this.dmTarget() },
+    sel () { if (this.$_dm) this.$_dm.dirty = true },
+    camMode () { if (this.$_dm) this.$_dm.dirty = true },
     view (v) {
       if (v.tone !== this.lastTone) {
         const rank = { off: 0, green: 0, amber: 1, red: 2, sos: 3 }
@@ -307,8 +319,8 @@ export default {
     // The ID is shown on selection: operator sees "Vehicle n · plate", an owner sees the plate / OBU number.
     selName (c) { return c.v.anon ? this.plateOf(c.v) : this.vName(c.v) },
     setCam (mode) { this.camMode = mode; localStorage.setItem('v2v-3d-view', mode) },
-    zoomBy (f) { const t3 = this.$_t3; if (t3) t3.cam.zoom = Math.min(2.5, Math.max(0.4, t3.cam.zoom * f)) },
-    resetCam () { const t3 = this.$_t3; if (t3) { t3.cam.yaw = 0; t3.cam.zoom = 1 } },
+    zoomBy (f) { const c = this.$_cam; c.zoom = Math.min(2.5, Math.max(0.4, c.zoom * f)); if (this.$_dm) this.$_dm.dirty = true },
+    resetCam () { const c = this.$_cam; c.yaw = 0; c.zoom = 1; if (this.$_dm) { this.$_dm.dirty = true } },
     toggleSound () {
       this.sound = !this.sound
       localStorage.setItem('v2v-sound', this.sound ? 'on' : 'off')
@@ -336,6 +348,253 @@ export default {
       else if (this.$refs.root.requestFullscreen) this.$refs.root.requestFullscreen()
     },
 
+    // ---------------- Driver View on the real map (MapLibre, shared loadML/mlStyle). Camera behind your car,
+    // looking along its GPS heading. Every vehicle is drawn at its real GPS position, so it is on the real road.
+    // Without internet, WebGL or the map library the drawn 3D scene (three.js, below) is used instead.
+    dmInit () {
+      const el = this.$refs.dmap
+      if (!el || this.$_dm) return
+      this.dmState = 'loading'
+      const to = setTimeout(() => { if (this.dmState === 'loading') this.dmFail('the map did not load within 15 s' + (this.$_dm && this.$_dm.why ? ': ' + this.$_dm.why : ' (no internet?)')) }, 15000)
+      this.loadML().then((ml) => {
+        if (this.$_dead || this.dmState === 'off') return
+        let map
+        try {
+          map = new ml.Map({ container: el, style: this.mlStyle(), center: [78.4867, 17.385], zoom: 17.5, pitch: 60, maxPitch: 72, interactive: false, attributionControl: { compact: true }, fadeDuration: 0 })
+        } catch (e) { clearTimeout(to); this.dmFail('the map needs WebGL (' + e.message + ')'); return }
+        const D = { map, ml, marks: {}, anim: {}, cam: null, zone: { c: 0, w: 0 }, good: 0, why: '', last: performance.now(), dirty: true, settled: false }
+        this.$_dm = D
+        map.on('data', (e) => { if (e.dataType === 'source' && e.sourceId === 'omt' && e.tile) D.good += 1 })
+        map.on('error', (e) => {
+          D.why = (e && e.error && e.error.message) || D.why
+          if (!D.good && !D.chk) D.chk = setTimeout(() => { if (!D.good && this.$_dm === D) this.dmFail('map tiles unavailable (' + (D.why || 'no internet?') + ')') }, 6000)
+        })
+        map.on('load', () => {
+          clearTimeout(to)
+          if (this.dmState === 'off') return
+          this.dmLayers()
+          this.dmState = 'ok'
+          this.$nextTick(() => { map.resize(); this.dmTarget(); this.disposeScene() })   // map is up: free the drawn scene
+        })
+        D.ro = new ResizeObserver(() => { map.resize(); D.dirty = true }); D.ro.observe(el)
+        // drag = turn the view around your car, wheel = zoom, click = select a car (same as the drawn scene)
+        let down = null
+        el.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture(e.pointerId) })
+        el.addEventListener('pointermove', (e) => {
+          if (!down) return
+          const dx = e.clientX - down.x
+          if (Math.abs(dx) > 4 || Math.abs(e.clientY - down.y) > 4) down.moved = true
+          if (down.moved) { this.$_cam.yaw -= dx * 0.006; down.x = e.clientX; down.y = e.clientY; D.dirty = true }
+        })
+        el.addEventListener('pointerup', (e) => { if (down && !down.moved) this.dmPick(e); down = null })
+        el.addEventListener('pointercancel', () => { down = null })
+        el.addEventListener('dblclick', () => this.resetCam())
+        el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.001)) }, { passive: false })
+        const loop = () => { this.dmFrame(); D.raf = requestAnimationFrame(loop) }
+        D.raf = requestAnimationFrame(loop)
+      }).catch((e) => { clearTimeout(to); this.dmFail(e.message) })
+    },
+    dmFail (why) {
+      this.dmErr = why
+      this.dmState = 'off'
+      this.dmDestroy()
+      if (!this.$_t3 && !this.$_dead) this.$nextTick(() => this.initScene())   // drawn scene as the fallback
+    },
+    dmDestroy () {
+      const D = this.$_dm
+      if (!D) return
+      cancelAnimationFrame(D.raf); clearTimeout(D.chk)
+      if (D.ro) D.ro.disconnect()
+      for (const k of Object.keys(D.marks)) D.marks[k].remove()
+      try { D.map.remove() } catch (e) { /* already gone */ }
+      this.$_dm = null
+    },
+    dmLayers () {
+      const map = this.$_dm.map
+      map.addSource('dv', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      const k = (v) => ['==', ['get', 'k'], v]
+      // ground marks under the buildings, cars above them
+      map.addLayer({ id: 'd-zone', type: 'fill', source: 'dv', filter: k('zone'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } }, 'building')
+      map.addLayer({ id: 'd-edge', type: 'line', source: 'dv', filter: k('edge'), paint: { 'line-color': ['get', 'c'], 'line-opacity': ['get', 'o'], 'line-width': 2.5 } }, 'building')
+      map.addLayer({ id: 'd-path', type: 'fill', source: 'dv', filter: k('path'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.5 } }, 'building')
+      map.addLayer({ id: 'd-halo', type: 'fill', source: 'dv', filter: k('halo'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'o'] } }, 'building')
+      map.addLayer({ id: 'd-arrow', type: 'fill', source: 'dv', filter: k('arrow'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.85 } }, 'building')
+      map.addLayer({ id: 'd-sel', type: 'line', source: 'dv', filter: k('sel'), paint: { 'line-color': '#f5f7fa', 'line-width': 3 } }, 'building')
+      map.addLayer({ id: 'd-body', type: 'fill-extrusion', source: 'dv', filter: k('box'), paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } })
+    },
+    // new data: every vehicle glides from where it is drawn now to its new GPS position
+    dmTarget () {
+      const D = this.$_dm
+      if (!D || this.dmState !== 'ok') return
+      const now = performance.now()
+      const seen = new Set()
+      for (const v of this.vs) {
+        if (!v.gpsValid || !v.online || (v.lat === 0 && v.lon === 0)) continue
+        const id = String(v.id); seen.add(id)
+        const to = { lat: v.lat, lon: v.lon, h: v.heading || 0 }
+        const a = D.anim[id]
+        D.anim[id] = { from: a ? this.dmPos(a, now) : to, to, t0: now, v }
+      }
+      for (const id of Object.keys(D.anim)) if (!seen.has(id)) delete D.anim[id]
+      D.dirty = true
+    },
+    dmPos (a, now) {
+      const GLIDE_MS = 280   // data every 250 ms
+      const reduce = this.$_rm ? this.$_rm.matches : (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      const u = reduce ? 1 : Math.min(1, (now - a.t0) / GLIDE_MS)
+      const dh = ((a.to.h - a.from.h + 540) % 360) - 180
+      return { lat: a.from.lat + (a.to.lat - a.from.lat) * u, lon: a.from.lon + (a.to.lon - a.from.lon) * u, h: (a.from.h + dh * u + 360) % 360 }
+    },
+    dmPick (e) {
+      const D = this.$_dm
+      if (!D) return
+      const r = this.$refs.dmap.getBoundingClientRect()
+      const f = D.map.queryRenderedFeatures([e.clientX - r.left, e.clientY - r.top], { layers: ['d-body', 'd-halo'] })[0]
+      this.sel = f ? (Number(f.properties.id) === this.sel ? null : Number(f.properties.id)) : null
+    },
+    dmFrame () {
+      const D = this.$_dm
+      if (!D || this.dmState !== 'ok') return
+      // at most 30 frames a second, none while nothing moves (data arrives at 4 Hz)
+      const FRAME_MS = 1000 / 30; const GLIDE_MS = 280
+      const now = performance.now()
+      if (now - D.last < FRAME_MS) return
+      const tone = this.view.tone
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const pulsing = !reduce && (tone === 'red' || tone === 'sos' || (this.p3.ok && this.p3.cars.some((c) => c.cls === 'crit')))
+      const ids = Object.keys(D.anim)
+      const gliding = ids.some((id) => now - D.anim[id].t0 < GLIDE_MS)
+      if (!gliding && !D.dirty && D.settled && !pulsing) return
+      D.dirty = false
+      const dt = Math.min(0.1, (now - D.last) / 1000); D.last = now
+      const S = this.S3; const rad = Math.PI / 180
+      const pulse = reduce ? 1 : 0.6 + 0.4 * Math.sin(now / 90)
+      const k = reduce ? 1 : 1 - Math.exp(-dt * 6)
+      const me = this.mine; const myKey = String(this.myId)
+      const live = !!(this.online && me && me.online)
+      const COL = { body: { own: '#4fdcaa', oth: '#55b4ff', off: '#5d6572' }, glow: { own: '#35d49a', oth: '#36a9ff', warn: '#ffb547', crit: '#ff4545', off: '#5d6572' } }
+      const toneHex = { green: '#35d49a', amber: '#ffb547', red: '#ff4545', sos: '#ff4545', off: '#5d6572' }[tone] || '#5d6572'
+      const cls = {}
+      for (const c of (this.p3.ok ? this.p3.cars : [])) cls[c.id] = c.cls
+      const feats = []; const pos = {}
+      const F = (kk, g, pr) => feats.push({ type: 'Feature', geometry: g, properties: Object.assign({ k: kk }, pr) })
+      // ground geometry in a frame centred on p: f metres forward along heading h, r metres to the right
+      const frame = (p) => {
+        const h = p.h * rad; const mx = 111320 * Math.cos(p.lat * rad)
+        const ll = (f, r) => [p.lon + (f * Math.sin(h) + r * Math.cos(h)) / mx, p.lat + (f * Math.cos(h) - r * Math.sin(h)) / 111320]
+        const ring = (pts) => pts.map((q) => ll(q[0], q[1])).concat([ll(pts[0][0], pts[0][1])])
+        const circle = (rr) => { const out = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * 2 * Math.PI; out.push(ll(rr * Math.cos(a), rr * Math.sin(a))) } return out }
+        return { ll, ring, circle }
+      }
+      ids.forEach((id) => {
+        const a = D.anim[id]; const v = a.v; const p = this.dmPos(a, now); pos[id] = p
+        const own = id === myKey
+        const G = frame(p)
+        const kind = own ? (live ? 'own' : 'off') : 'oth'
+        const warn = own ? (tone === 'amber' ? 'warn' : (tone === 'red' || tone === 'sos' ? 'crit' : 'safe')) : (cls[v.id] || 'safe')
+        const glow = warn === 'warn' || warn === 'crit' ? COL.glow[warn] : COL.glow[kind]
+        F('halo', { type: 'Polygon', coordinates: [G.circle(3.4)] }, { id: v.id, c: glow, o: warn === 'crit' ? 0.3 + 0.35 * pulse : (warn === 'warn' ? 0.45 : 0.28) })
+        const sp = v.speed !== null && v.speed !== undefined ? v.speed / 3.6 : 0
+        if (sp >= 0.3) { const L = Math.min(6, 1.4 + sp * 0.4) * 1.0; F('arrow', { type: 'Polygon', coordinates: [G.ring([[2.8, -0.6], [2.8 + L * 0.65, 0], [2.8, 0.6], [2.8 + L * 0.25, 0]])] }, { c: COL.glow[kind] }) }
+        // car drawn 1.3x real size so it reads at a glance; dark cabin on top
+        F('box', { type: 'Polygon', coordinates: [G.ring([[-2.9, -1.2], [2.9, -1.2], [2.9, 1.2], [-2.9, 1.2]])] }, { id: v.id, c: COL.body[kind], b: 0.35, h: 1.45 })
+        F('box', { type: 'Polygon', coordinates: [G.ring([[-1.7, -1.0], [1.15, -1.0], [1.15, 1.0], [-1.7, 1.0]])] }, { id: v.id, c: '#1d2a36', b: 1.45, h: 2.25 })
+        if (v.hardBrake) for (const r of [-1, 1]) F('box', { type: 'Polygon', coordinates: [G.ring([[-2.98, r * 0.4], [-2.88, r * 0.4], [-2.88, r * 1.0], [-2.98, r * 1.0]])] }, { id: v.id, c: '#ff4b3e', b: 0.7, h: 1.15 })
+        if (this.sel === v.id) F('sel', { type: 'LineString', coordinates: G.circle(3.9) }, {})
+        if (own && live && me.gpsValid) {
+          // zones: distance you cover in TTC_CRITICAL_S / TTC_CAUTION_S at your speed (same rule as the OBU)
+          const rc = Math.max(S.ZONE_MIN_CRIT_M, sp * this.cfg.TTC_CRITICAL_S)
+          const rw = Math.max(rc + S.ZONE_MIN_GAP_M, sp * this.cfg.TTC_CAUTION_S)
+          D.zone.c += (rc - D.zone.c) * k; D.zone.w += (rw - D.zone.w) * k
+          const crit = tone === 'red' || tone === 'sos'
+          F('zone', { type: 'Polygon', coordinates: [G.circle(D.zone.c)] }, { c: '#ff4545', o: crit ? 0.1 + 0.12 * pulse : 0.1 })
+          F('zone', { type: 'Polygon', coordinates: [G.circle(D.zone.w), G.circle(D.zone.c).reverse()] }, { c: '#ffb547', o: 0.07 })
+          F('edge', { type: 'LineString', coordinates: G.circle(D.zone.c) }, { c: '#ff4545', o: 0.8 })
+          F('edge', { type: 'LineString', coordinates: G.circle(D.zone.w) }, { c: '#ffb547', o: 0.75 })
+          // path strip up to the vehicle ahead in your lane, coloured by your safety level
+          let ahead = null
+          for (const c of (this.p3.ok ? this.p3.cars : [])) if (c.fwd > 0 && Math.abs(c.right) < S.LANE_W / 2 && (ahead === null || c.fwd < ahead)) ahead = c.fwd
+          const len = Math.max(2, ahead !== null ? Math.min(S.RANGE_M, ahead) - 4.6 : S.PATH_DEFAULT_M)
+          F('path', { type: 'Polygon', coordinates: [G.ring([[3.3, -1.15], [3.3 + len, -1.15], [3.3 + len, 1.15], [3.3, 1.15]])] }, { c: toneHex })
+        }
+      })
+      D.map.getSource('dv').setData({ type: 'FeatureCollection', features: feats })
+      this.dmMarks(pos, cls)
+      this.dmCamera(pos, dt)
+      // label of the selected vehicle follows it on screen
+      const lab = this.$refs.sel
+      if (lab) {
+        const p = this.sel === null ? null : pos[String(this.sel)]
+        if (p && this.selInfo) {
+          const q = D.map.project([p.lon, p.lat])
+          lab.style.transform = 'translate(' + q.x.toFixed(1) + 'px,' + (q.y - 34).toFixed(1) + 'px) translate(-50%, -100%)'
+          lab.style.opacity = '1'
+        } else lab.style.opacity = '0'
+      }
+    },
+    // small upright label above every other vehicle: number (or "Nearby") and distance
+    dmMarks (pos, cls) {
+      const D = this.$_dm
+      const want = {}
+      const myKey = String(this.myId)
+      for (const c of (this.p3.ok ? this.p3.cars : [])) {
+        const p = pos[String(c.id)]
+        if (!p || String(c.id) === myKey) continue
+        const key = 'l' + c.id; want[key] = true
+        const txt = (c.v.anon ? 'Nearby' : 'V' + c.id) + ' · ' + (c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)) + ' m'
+        const cl = 'dmx-lbl l-' + (cls[c.id] || 'safe')
+        let mk = D.marks[key]
+        if (!mk) {
+          const el = document.createElement('div'); const b = document.createElement('div'); el.appendChild(b)
+          mk = new D.ml.Marker({ element: el, anchor: 'bottom', offset: [0, -26], pitchAlignment: 'viewport', rotationAlignment: 'viewport' }).setLngLat([p.lon, p.lat]).addTo(D.map)
+          D.marks[key] = mk
+        } else mk.setLngLat([p.lon, p.lat])
+        const b = mk.getElement().firstChild
+        if (b.textContent !== txt) b.textContent = txt
+        if (b.className !== cl) b.className = cl
+      }
+      for (const key of Object.keys(D.marks)) if (!want[key]) { D.marks[key].remove(); delete D.marks[key] }
+    },
+    // camera: behind your car, looking along its heading (drag turns it), zoomed out to keep the nearby vehicles
+    // in view, your car in the lower part of the screen. Top view: straight down, your car in the centre.
+    dmCamera (pos, dt) {
+      const D = this.$_dm
+      const ref = pos[String(this.myId)] || pos[Object.keys(pos)[0]]
+      if (!ref) { D.settled = true; return }
+      const S = this.S3; const rad = Math.PI / 180; const cam = this.$_cam
+      const top = this.camMode === 'top'
+      let fA = 0; let fB = 0; let fS = 0
+      for (const c of (this.p3.ok ? this.p3.cars : [])) {
+        const f = c.d > S.RANGE_M ? S.RANGE_M / c.d : 1
+        fA = Math.max(fA, c.fwd * f); fB = Math.max(fB, -c.fwd * f); fS = Math.max(fS, Math.abs(c.right * f))
+      }
+      // metres the view must span: the road ahead matters most; vehicles behind and beside only need to fit in
+      // the lower part of the screen (your car sits there)
+      const need = top ? (Math.max(fA, fB, fS * 0.7) + 10) * 2.2 : Math.max(fA * 1.1, fB * 1.6, fS * 2) + 20
+      const R = Math.max(40, Math.min(220, need)) * cam.zoom
+      const el = this.$refs.dmap
+      const H = Math.max(200, el ? el.clientHeight : 600)
+      // MapLibre (512 px tiles): metres per pixel = 78271.517 x cos(lat) / 2^zoom
+      const mpp = R / (H * (top ? 0.9 : 0.95))
+      const zoom = Math.max(15, Math.min(20, Math.log2(78271.517 * Math.cos(ref.lat * rad) / mpp)))
+      const pitch = top ? 0 : 62
+      const bear = (ref.h - cam.yaw / rad + 360) % 360
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const snap = !D.cam || reduce
+      const kk = (rate) => (snap ? 1 : 1 - Math.exp(-dt * rate))
+      const c = D.cam || { lat: ref.lat, lon: ref.lon, b: bear, z: zoom, p: pitch }
+      const before = [c.lat, c.lon, c.b, c.z, c.p]
+      c.lat += (ref.lat - c.lat) * kk(8); c.lon += (ref.lon - c.lon) * kk(8)
+      // turn calmly with the road; small wiggles (under 3 deg) are ignored
+      const db = ((bear - c.b + 540) % 360) - 180
+      if (snap || Math.abs(db) > 3) c.b = (c.b + (db - Math.sign(db) * (snap ? 0 : 3)) * kk(2.2) + 360) % 360
+      c.z += (zoom - c.z) * kk(3); c.p += (pitch - c.p) * kk(4)
+      D.settled = Math.abs(c.lat - before[0]) < 1e-7 && Math.abs(c.lon - before[1]) < 1e-7 && c.b === before[2] &&
+        Math.abs(c.z - before[3]) < 0.002 && Math.abs(c.p - before[4]) < 0.05
+      D.cam = c
+      D.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch: c.p, padding: { top: top ? 0 : Math.round(H * 0.46), bottom: 0, left: 0, right: 0 } })
+    },
+
     // ---------------- Three.js (served locally from node_modules/three/build at /vendor/three/)
     loadThree () {
       if (window.V2V_THREE) return Promise.resolve(window.V2V_THREE)
@@ -357,7 +616,7 @@ export default {
       let T
       try { T = await this.loadThree() } catch (e) { this.err3 = 'The 3D view could not be loaded (' + e.message + ')'; return }
       const el = this.$refs.stage
-      if (!el || this.$_t3 || this.$_dead) return
+      if (!el || this.$_t3 || this.$_dead || this.dmState === 'ok') return
       let renderer
       try { renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }) } catch (e) { this.err3 = 'This browser cannot show 3D graphics (WebGL is turned off)'; return }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -375,7 +634,7 @@ export default {
 
       const t3 = {
         T, renderer, scene, camera, el, cars: new Map(), scroll: [], travel: 0, last: performance.now(),
-        cam: { yaw: 0, el: this.camMode === 'top' ? 88 : 36, R: 40, zoom: 1 }, zone: { c: 0, w: 0, bc: -1, bw: -1 }, flow: 0,
+        cam: Object.assign(this.$_cam, { el: this.camMode === 'top' ? 88 : 36, R: 40 }), zone: { c: 0, w: 0, bc: -1, bw: -1 }, flow: 0,
         v3: new T.Vector3(), ray: new T.Raycaster(), ndc: new T.Vector2(),
         reduce: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       }
@@ -736,6 +995,13 @@ export default {
 /* full screen = driving mode: only the scene; vehicle details appear when a car is tapped */
 .hud:fullscreen .hud-low { display: none; }
 .dv-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.dv-map { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.dv-map:active { cursor: grabbing; }
+.dv-map .maplibregl-ctrl-bottom-right { right: 50%; transform: translateX(50%); }
+.dv-map .maplibregl-ctrl-attrib { background: rgba(14, 18, 25, .7); color: var(--hf); font-size: 11px; }
+.dv-map .maplibregl-ctrl-attrib a { color: var(--hm); }
+.dmx-lbl { padding: 3px 9px; border-radius: 8px; font: 600 12px var(--font); white-space: nowrap; color: var(--ht); background: rgba(14, 18, 25, .86); border: 1px solid var(--hl); border-left: 3px solid var(--ha); pointer-events: none; }
+.dmx-lbl.l-warn { border-left-color: var(--wa); } .dmx-lbl.l-crit { border-left-color: var(--cr); color: #ffd0d0; }
 .dv-stage:active { cursor: grabbing; }
 .dv-stage canvas { display: block; }
 .dv-glass { background: rgba(14, 18, 25, .74); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--hl); border-radius: 14px; }
