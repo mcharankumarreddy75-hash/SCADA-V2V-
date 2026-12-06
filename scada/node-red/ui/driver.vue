@@ -5,6 +5,8 @@
       <!-- real map (OpenStreetMap roads and buildings); the drawn 3D scene below is the fallback -->
       <div v-show="dmState !== 'off'" ref="dmap" class="dv-map" :style="{ visibility: dmState === 'ok' ? 'visible' : 'hidden' }" role="img" :aria-label="p3Label"></div>
       <div v-show="dmState !== 'ok'" ref="stage" class="dv-stage" role="img" :aria-label="p3Label"></div>
+      <!-- edge markers for vehicles outside the view (the vehicle list below the view has the same facts) -->
+      <div v-show="dmState === 'ok'" ref="edge" class="dv-edge" aria-hidden="true"></div>
 
       <!-- top left: speed + safety level -->
       <div class="dv-tl">
@@ -362,7 +364,7 @@ export default {
         try {
           map = new ml.Map({ container: el, style: this.mlStyle(0.62), center: [78.4867, 17.385], zoom: 18.5, pitch: 58, maxPitch: 72, interactive: false, attributionControl: { compact: true }, fadeDuration: 0 })
         } catch (e) { clearTimeout(to); this.dmFail('the map needs WebGL (' + e.message + ')'); return }
-        const D = { map, ml, marks: {}, anim: {}, cam: null, zone: { c: 0, w: 0 }, good: 0, why: '', last: performance.now(), dirty: true, settled: false }
+        const D = { map, ml, marks: {}, edge: {}, anim: {}, cam: null, zone: { c: 0, w: 0 }, good: 0, why: '', last: performance.now(), dirty: true, settled: false }
         this.$_dm = D
         map.on('data', (e) => { if (e.dataType === 'source' && e.sourceId === 'omt' && e.tile) D.good += 1 })
         map.on('error', (e) => {
@@ -524,6 +526,7 @@ export default {
       D.map.getSource('dv').setData({ type: 'FeatureCollection', features: feats })
       this.dmMarks(pos, cls)
       this.dmCamera(pos, dt)
+      this.dmEdge(pos, cls)
       // label of the selected vehicle follows it on screen
       const lab = this.$refs.sel
       if (lab) {
@@ -567,18 +570,25 @@ export default {
       if (!ref) { D.settled = true; return }
       const S = this.S3; const rad = Math.PI / 180; const cam = this.$_cam
       const top = this.camMode === 'top'
-      let fA = 0; let fB = 0; let fS = 0
+      let fA = 0; let fB = 0; let fS = 0; let fT = 0; let fTb = 0
+      const threats = []
       for (const c of (this.p3.ok ? this.p3.cars : [])) {
         const f = c.d > S.RANGE_M ? S.RANGE_M / c.d : 1
         fA = Math.max(fA, c.fwd * f); fB = Math.max(fB, -c.fwd * f); fS = Math.max(fS, Math.abs(c.right * f))
+        // a vehicle that raises a warning or danger is always kept in view, wherever it is
+        if (c.cls === 'warn' || c.cls === 'crit') {
+          fT = Math.max(fT, -c.fwd * f, Math.abs(c.right * f) * 0.9); fTb = Math.max(fTb, -c.fwd * f)
+          if (c.d <= S.RANGE_M) threats.push(String(c.id))
+        }
       }
-      // metres the view must span. Driver view: the road ahead for your warning time at your speed, the nearest
-      // traffic ahead (up to 80 m) and only close traffic behind (up to 25 m), so your car stays large.
-      // Vehicles farther away are still in the list below the view.
+      // metres the view must span. Driver view: the road ahead for your warning time at your speed (the tilted view
+      // shows well beyond this towards the horizon), the nearest traffic ahead (up to 60 m) and only close traffic
+      // behind (up to 20 m), so your car stays large at any speed. Vehicles outside the view get an edge marker
+      // (dmEdge) and are in the list below the view.
       const me = this.mine
       const sp = me && me.speed !== null && me.speed !== undefined ? me.speed / 3.6 : 0
       const need = top ? (Math.max(fA, fB, fS * 0.7) + 10) * 2.2
-        : Math.max(sp * this.cfg.TTC_CAUTION_S * 1.1 + 12, Math.min(fA, 80) * 1.1 + 10, Math.min(fB, 25) * 1.8 + 10, Math.min(fS, 30) * 1.6 + 10)
+        : Math.min(90, Math.max(sp * this.cfg.TTC_CAUTION_S * 0.7 + 14, Math.min(fA, 60) * 0.8 + 10, Math.min(fB, 20) * 1.8 + 10, Math.min(fS, 25) * 1.5 + 10, Math.min(fT, 60) * 1.9 + 12))
       const R = Math.max(26, Math.min(200, need)) * cam.zoom
       const el = this.$refs.dmap
       const H = Math.max(200, el ? el.clientHeight : 600)
@@ -586,7 +596,10 @@ export default {
       // MapLibre (512 px tiles): metres per pixel = 78271.517 x cos(lat) / 2^zoom. A short free band (phones, where the
       // key numbers sit at the bottom of the view) zooms out a little so the road ahead still fits.
       const mpp = R / (Math.min(H, (fb.b - fb.t) * 1.3) * (top ? 0.9 : 0.95))
-      const zoom = Math.max(15, Math.min(20, Math.log2(78271.517 * Math.cos(ref.lat * rad) / mpp)))
+      // D.zb: extra zoom-out (zoom levels) while a warning vehicle would still fall outside the free area; found by
+      // checking where it lands on screen after each frame (see the end of this method)
+      D.zb = D.zb || 0
+      const zoom = Math.max(15, Math.min(20, Math.log2(78271.517 * Math.cos(ref.lat * rad) / mpp) - D.zb))
       const pitch = top ? 0 : 58
       const bear = (ref.h - cam.yaw / rad + 360) % 360
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -605,9 +618,117 @@ export default {
       D.cam = c
       // your car sits at 70 % down the free band (driver view: most of the screen shows the road ahead) or in its
       // middle (top view); MapLibre puts the centre in the middle of the padded area
-      const carY = top ? (fb.t + fb.b) / 2 : fb.t + 0.7 * (fb.b - fb.t)
+      // a warning from behind moves your car up to the middle, so the road behind you is on screen too
+      const wantR = top ? 0.5 : (fTb > 6 ? 0.52 : 0.7)
+      D.carR = D.carR === undefined || snap ? wantR : D.carR + (wantR - D.carR) * kk(2)
+      if (Math.abs(D.carR - wantR) > 0.002) D.settled = false
+      const carY = fb.t + D.carR * (fb.b - fb.t)
       const padT = Math.max(0, Math.round(2 * carY - H)); const padB = Math.max(0, Math.round(H - 2 * carY))
       D.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch: c.p, padding: { top: padT, bottom: padB, left: 0, right: 0 } })
+      // every warning vehicle must be inside the free area: zoom out a little more while one is not, relax when all
+      // are well inside (slowly, so the view does not pump)
+      const W = el ? el.clientWidth : 800
+      let out = false; let tight = false
+      for (const id of threats) {
+        const p = pos[id]; if (!p) continue
+        const q = D.map.project([p.lon, p.lat])
+        if (q.y > fb.b - 40 || q.y < fb.t + 30 || q.x < 40 || q.x > W - 40) out = true
+        else if (q.y > fb.b - 110 || q.y < fb.t + 80) tight = true
+      }
+      const zb0 = D.zb
+      if (out) D.zb = Math.min(1.5, D.zb + dt * 0.9)
+      else if (!tight) D.zb = Math.max(0, D.zb - dt * 0.3)
+      if (D.zb !== zb0) D.settled = false
+    },
+    // Edge markers: a vehicle outside the view (behind you, beside you or past the top of the screen) gets a small
+    // marker at the edge of the free area, with an arrow pointing towards it, its name and distance. Its map label
+    // is hidden meanwhile, so a vehicle you cannot see is never missing from the screen and never shown twice.
+    dmEdge (pos, cls) {
+      const D = this.$_dm; const box = this.$refs.edge; const el = this.$refs.dmap
+      if (!D || !box || !el) return
+      const W = el.clientWidth; const H = el.clientHeight
+      const fb = this.dmFreeBand(H)
+      const rad = Math.PI / 180
+      const MARGIN = 12; const HALF_W = 62; const HALF_H = 16
+      const top = this.camMode === 'top'
+      // keep markers clear of the stats panel (left) and the button column (right); measured with the free band
+      const now = performance.now()
+      if (!D.eb || now - D.eb.at > 500) {
+        const M = el.getBoundingClientRect(); let l = 0; let r = W
+        const lp = this.$refs.root && this.$refs.root.querySelector('.dv-l'); const rp = this.$refs.root && this.$refs.root.querySelector('.dv-r')
+        if (lp) { const b = lp.getBoundingClientRect(); if (b.width && b.right - M.left < W * 0.4) l = b.right - M.left }
+        if (rp) { const b = rp.getBoundingClientRect(); if (b.width && b.left - M.left > W * 0.6) r = b.left - M.left }
+        D.eb = { l, r, at: now }
+      }
+      const x0 = D.eb.l + MARGIN + HALF_W; const x1 = D.eb.r - MARGIN - HALF_W
+      // the map attribution button sits at the bottom centre: markers stay above it
+      const y0 = fb.t + MARGIN + HALF_H; const y1 = fb.b - MARGIN - HALF_H - 28
+      const cx = W / 2; const cy = fb.t + (D.carR !== undefined ? D.carR : (top ? 0.5 : 0.7)) * (fb.b - fb.t)
+      const ref = pos[String(this.myId)]
+      const camB = D.map.getBearing()
+      const want = {}; const placed = []; const hidden = []
+      if (ref && x1 > x0 && y1 > y0) {
+        for (const c of (this.p3.ok ? this.p3.cars : [])) {
+          const p = pos[String(c.id)]
+          if (!p || c.id === this.myId) continue
+          // direction from your car to this one, relative to the screen (0 = straight up)
+          const dx = (p.lon - ref.lon) * 111320 * Math.cos(ref.lat * rad); const dy = (p.lat - ref.lat) * 111320
+          const a = ((Math.atan2(dx, dy) / rad - camB + 540) % 360) - 180
+          const fwdCam = Math.hypot(dx, dy) * Math.cos(a * rad)
+          const q = D.map.project([p.lon, p.lat])
+          // on screen: inside the free area and not far behind the camera (points behind it do not project sensibly)
+          // (a vehicle under the stats panel or the button column counts as hidden too)
+          const seen = (top || fwdCam > -40) && q.x > D.eb.l + 24 && q.x < D.eb.r - 24 && q.y > fb.t + MARGIN && q.y < fb.b - MARGIN
+          for (const s of ['a', 'b']) { const mk = D.marks['l' + c.id + s]; if (mk) mk.getElement().style.visibility = seen ? '' : 'hidden' }
+          if (!seen) hidden.push({ c, a })
+        }
+        // your car and the visible car labels are taken: markers never cover them
+        const qm = D.map.project([ref.lon, ref.lat]); placed.push({ x: qm.x, y: qm.y, w: 56, h: 56 })
+        const M = el.getBoundingClientRect()
+        for (const k of Object.keys(D.marks)) {
+          const me2 = D.marks[k].getElement()
+          if (me2.style.visibility === 'hidden') continue
+          const r = me2.firstChild.getBoundingClientRect()
+          if (r.width) placed.push({ x: (r.left + r.right) / 2 - M.left, y: (r.top + r.bottom) / 2 - M.top, w: r.width, h: r.height })
+        }
+        for (const { c, a } of hidden) {
+          // where the ray from your car towards the vehicle leaves the free area
+          const vx = Math.sin(a * rad); const vy = -Math.cos(a * rad)
+          const tx = vx > 0 ? (x1 - cx) / vx : (vx < 0 ? (x0 - cx) / vx : Infinity)
+          const ty = vy > 0 ? (y1 - cy) / vy : (vy < 0 ? (y0 - cy) / vy : Infinity)
+          const t = Math.max(0, Math.min(tx, ty))
+          let x = Math.min(x1, Math.max(x0, cx + vx * t)); let y = Math.min(y1, Math.max(y0, cy + vy * t))
+          const key = 'e' + c.id; want[key] = true
+          let m = D.edge[key]
+          if (!m) {
+            m = document.createElement('div'); m.innerHTML = '<i></i><span></span>'
+            box.appendChild(m); D.edge[key] = m
+          }
+          const txt = (c.v.anon ? 'Nearby' : 'V' + c.id) + ' · ' + (c.d < 10 ? c.d.toFixed(1) : Math.round(c.d)) + ' m' + (Math.abs(a) > 120 ? ' behind' : '')
+          const cl = 'dmx-edge l-' + (cls[c.id] || 'safe')
+          if (m.className !== cl) m.className = cl
+          const sp = m.lastChild; if (sp.textContent !== txt) sp.textContent = txt
+          m.firstChild.style.transform = 'rotate(' + a.toFixed(0) + 'deg)'
+          // two markers on the same spot: move the later one along the edge (sideways on the top and bottom edges)
+          const w = m.offsetWidth || 2 * HALF_W; const h = m.offsetHeight || 2 * HALF_H
+          const flat = y <= y0 + 1 || y >= y1 - 1
+          const bx = x; const by = y
+          const hit = () => placed.some((o) => Math.abs(o.x - x) < (o.w + w) / 2 + 6 && Math.abs(o.y - y) < (o.h + h) / 2 + 4)
+          for (let n = 0; n < 4 && hit(); n++) {
+            const step = (n % 2 ? -1 : 1) * Math.ceil((n + 1) / 2)
+            if (flat) x = Math.min(x1, Math.max(x0, bx + step * (w + 8))); else y = Math.min(y1, Math.max(y0, by + step * (h + 6)))
+          }
+          // no room along the edge (narrow screens): stack towards the centre instead
+          for (let n = 1; n < 5 && hit(); n++) {
+            x = bx
+            y = flat ? (by >= y1 - 1 ? by - n * (h + 6) : by + n * (h + 6)) : by
+            if (!flat) x = bx < cx ? bx + n * 12 : bx - n * 12
+          }
+          placed.push({ x, y, w, h })
+          m.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -50%)'
+        }
+      }
+      for (const key of Object.keys(D.edge)) if (!want[key]) { D.edge[key].remove(); delete D.edge[key] }
     },
     // Vertical band of the view that the overlay panels leave free in the middle column (where your car is drawn):
     // below the alert card, above whatever panel sits at the bottom on narrow screens. Measured twice a second.
@@ -1037,6 +1158,12 @@ export default {
 .dv-map .maplibregl-ctrl-attrib { background: rgba(14, 18, 25, .7); color: var(--hf); font-size: 11px; }
 .dv-map .maplibregl-ctrl-attrib a { color: var(--hm); }
 .dmx-lbl { padding: 3px 9px; border-radius: 8px; font: 600 12px var(--font); white-space: nowrap; color: var(--ht); background: rgba(14, 18, 25, .86); border: 1px solid var(--hl); border-left: 3px solid var(--ha); pointer-events: none; }
+.dv-edge { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.dmx-edge { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 999px; font: 600 12px var(--font); white-space: nowrap; color: var(--ht); background: rgba(14, 18, 25, .9); border: 1px solid var(--hl); box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.dmx-edge i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--ha) 22%, transparent); }
+.dmx-edge i::before { content: ''; border: 5px solid transparent; border-bottom: 8px solid var(--ha); border-top-width: 0; margin-top: -2px; }
+.dmx-edge.l-warn { border-color: var(--wa); } .dmx-edge.l-warn i { background: color-mix(in srgb, var(--wa) 22%, transparent); } .dmx-edge.l-warn i::before { border-bottom-color: var(--wa); }
+.dmx-edge.l-crit { border-color: var(--cr); color: #ffd0d0; } .dmx-edge.l-crit i { background: color-mix(in srgb, var(--cr) 22%, transparent); } .dmx-edge.l-crit i::before { border-bottom-color: var(--cr); }
 .dmx-lbl.l-warn { border-left-color: var(--wa); } .dmx-lbl.l-crit { border-left-color: var(--cr); color: #ffd0d0; }
 .dv-stage:active { cursor: grabbing; }
 .dv-stage canvas { display: block; }
