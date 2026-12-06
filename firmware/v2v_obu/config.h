@@ -102,6 +102,13 @@
 // Radio
 #define RADIO_PAYLOAD_LEN       32       // = sizeof(v2v_packet_t)
 #define RADIO_EVENT_QUEUE_SIZE  4        // event TX queue entries (oldest replaced when full)
+// 1 = non-blocking TX (radio_send starts the transmit, radio_service finishes it; the loop is not held
+//     for the ~12 ms time on air). 0 = original Phase 4 blocking transmit. Deviation from the Phase 4
+//     prompt, made for loop timing; set 0 if the radio misbehaves during hardware bring-up.
+#define RADIO_TX_NONBLOCKING    1
+#define RADIO_TX_FIFO_SIZE      4        // packets waiting behind a running (non-blocking) transmit
+#define RADIO_TX_TIMEOUT_BASE_MS 5       // TX timeout = base + factor x time on air (as RadioLib transmit())
+#define RADIO_TX_TIMEOUT_TOA_X  5
 // GPS
 #define GPS_BOOT_NMEA_TIMEOUT_MS  2000   // no valid NMEA at 38400 within this -> try 9600
 #define GPS_FIX_TIMEOUT_MS        2000   // fix considered lost after this long without a fix

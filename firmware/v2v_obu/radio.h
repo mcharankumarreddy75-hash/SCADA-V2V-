@@ -15,9 +15,12 @@ typedef struct {
 bool radio_init();                          // RadioLib begin() + DIO1 ISR + startReceive()
 bool radio_ok();
 void radio_isr();                           // DIO1 ISR: only sets a flag
-bool radio_send(const v2v_packet_t *pkt);   // blocking TX (~12 ms), then startReceive()
+bool radio_send(const v2v_packet_t *pkt);   // non-blocking: starts TX now or queues it (FIFO); false = dropped
 void radio_queue_event(const v2v_packet_t *pkt, uint32_t now_ms); // EVENT_COPIES copies, S7.2
 bool radio_service(uint32_t now_ms, radio_rx_t *rx);  // sends due event copies; reads one RX packet
+                                                      // also finishes a running TX: call every loop
+uint32_t radio_tx_drops();                  // packets dropped because the TX FIFO was full
+bool radio_tx_busy();                       // a transmit is in progress
 void radio_set_enabled(bool en);            // false below VBAT_CUTOFF: TX blocked, RX continues
 uint32_t radio_tx_total();
 uint32_t radio_crc_errors();

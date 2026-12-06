@@ -36,3 +36,7 @@
 - Python venv: tools/.venv/Scripts/python.exe  (use it for every tools/*.py script)
 - g++: WinLibs MinGW (winget BrechtSanders.WinLibs.POSIX.UCRT). If not on PATH in a fresh shell, refresh PATH from the registry.
 - docs/V2V_SCADA_Project_Plan.md is an OLDER draft. The build guide wins where they differ.
+- arduino-cli (not on PATH): the Arduino IDE's copy, "C:/Program Files/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe".
+  STM32 core 3.1.0, RadioLib 8.0.0 and TinyGPSPlus 1.0.3 are installed for it (added 2026-12-06).
+- g++ (not on PATH): $LOCALAPPDATA/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_*/mingw64/bin.
+- Driver test build: run tools/sync_drivertest.py first. Circuit diagram: tools/make_circuit.py (reads config.h).

@@ -4,6 +4,9 @@ build/
 *.elf
 *.hex
 *.map
+# driver test: copies made by tools/sync_drivertest.py (source stays in firmware/v2v_obu)
+firmware/drivertest/*.h
+firmware/drivertest/*.cpp
 # Host tests
 tests/host/build/
 *.exe

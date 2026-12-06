@@ -1,0 +1,470 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1220" viewBox="0 0 1760 1220" role="img" aria-labelledby="t d">
+<title id="t">V2V on-board unit circuit diagram</title>
+<desc id="d">Wiring of one OBU: STM32F103C8T6 Blue Pill, E28-2G4M20SX radio, Neo-6M GPS, MPU-6050, alerts, battery power chain, debug and programming connections.</desc>
+<defs><marker id="arr-uart" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"/></marker><marker id="arr-spi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/></marker><marker id="arr-gpio" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00838f"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20,0 L0,0 0,20" fill="none" stroke="#eef1f4" stroke-width="1"/></pattern></defs>
+<rect width="100%" height="100%" fill="url(#g)"/>
+<text x="30" y="44" font-size="26" text-anchor="start" font-weight="bold" fill="#102a43" font-family="'Segoe UI', Inter, Arial, sans-serif">V2V on-board unit: circuit diagram</text>
+<text x="30" y="70" font-size="14" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Both OBUs are wired the same. OBU #2 also runs the SCADA gateway over USB. Pin numbers come from firmware/v2v_obu/config.h.</text>
+<rect x="720" y="110" width="320" height="940" rx="10" fill="#f5f9ff" stroke="#1f3a5f" stroke-width="2.2"/>
+<text x="880" y="142" font-size="17" text-anchor="middle" font-weight="bold" fill="#102a43" font-family="'Segoe UI', Inter, Arial, sans-serif">STM32F103C8T6 Blue Pill</text>
+<text x="880" y="162" font-size="12" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">3.3 V logic, 72 MHz</text>
+<rect x="400" y="170" width="200" height="350" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="470" y="196" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">E28-2G4M20SX</text>
+<text x="470" y="214" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SX1281 + PA, 2.4 GHz</text>
+<path d="M690,200 L720,200" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="200" r="3.5" fill="#1565c0"/>
+<text x="730" y="204" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA5</text>
+<text x="782" y="204" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SPI1 SCK</text>
+<path d="M600,200 L690,200" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="204" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">SCK</text>
+<path d="M690,236 L720,236" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="236" r="3.5" fill="#1565c0"/>
+<text x="730" y="240" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA6</text>
+<text x="782" y="240" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SPI1 MISO</text>
+<path d="M600,236 L690,236" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="240" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">MISO</text>
+<path d="M690,272 L720,272" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="272" r="3.5" fill="#1565c0"/>
+<text x="730" y="276" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA7</text>
+<text x="782" y="276" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SPI1 MOSI</text>
+<path d="M600,272 L690,272" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="276" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">MOSI</text>
+<path d="M690,308 L720,308" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="308" r="3.5" fill="#1565c0"/>
+<text x="730" y="312" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA4</text>
+<text x="782" y="312" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">chip select</text>
+<path d="M600,308 L690,308" fill="none" stroke="#1565c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="312" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">NSS</text>
+<path d="M690,344 L720,344" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="344" r="3.5" fill="#00838f"/>
+<text x="730" y="348" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB0</text>
+<text x="782" y="348" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">busy (in)</text>
+<path d="M600,344 L690,344" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gpio)"/>
+<text x="590" y="348" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">BUSY</text>
+<path d="M690,380 L720,380" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="380" r="3.5" fill="#00838f"/>
+<text x="730" y="384" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB1</text>
+<text x="782" y="384" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">IRQ (in)</text>
+<path d="M600,380 L690,380" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gpio)"/>
+<text x="590" y="384" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">DIO1</text>
+<path d="M690,416 L720,416" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="416" r="3.5" fill="#00838f"/>
+<text x="730" y="420" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA1</text>
+<text x="782" y="420" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">reset (out)</text>
+<path d="M600,416 L690,416" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="420" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">NRESET</text>
+<path d="M690,452 L720,452" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="452" r="3.5" fill="#00838f"/>
+<text x="730" y="456" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB12</text>
+<text x="782" y="456" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">TX enable</text>
+<path d="M600,452 L690,452" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="456" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">TXEN</text>
+<path d="M690,488 L720,488" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="488" r="3.5" fill="#00838f"/>
+<text x="730" y="492" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB13</text>
+<text x="782" y="492" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">RX enable</text>
+<path d="M600,488 L690,488" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="590" y="492" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">RXEN</text>
+<text x="410" y="264" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">VCC</text>
+<text x="410" y="474" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<path d="M400,260 L200,260" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M200,260 L186,260" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M186,251 L186,269" fill="none" stroke="#e65100" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="180" y="264" font-size="12" text-anchor="end" font-weight="bold" fill="#e65100" font-family="'Segoe UI', Inter, Arial, sans-serif">+3V3</text>
+<circle cx="330" cy="260" r="3.5" fill="#e65100"/>
+<path d="M330,260 L330,300" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M319,300 L341,300" fill="none" stroke="#263238" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M319,307 L341,307" fill="none" stroke="#263238" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="345" y="308" font-size="11" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">470 µF</text>
+<path d="M330,307 L330,322" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M330,322 L330,332" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M320,332 L340,332" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M323.5,336 L336.5,336" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M327,340 L333,340" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="258" cy="260" r="3.5" fill="#e65100"/>
+<path d="M258,260 L258,300" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M247,300 L269,300" fill="none" stroke="#263238" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M247,307 L269,307" fill="none" stroke="#263238" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="273" y="308" font-size="11" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">100 nF</text>
+<path d="M258,307 L258,322" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M258,322 L258,332" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M248,332 L268,332" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M251.5,336 L264.5,336" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M255,340 L261,340" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M400,470 L372,470" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M372,470 L372,480" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M362,480 L382,480" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M365.5,484 L378.5,484" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M369,488 L375,488" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M500,170 L500,136" fill="none" stroke="#37474f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M488,124 L500,136 L512,124" fill="none" stroke="#37474f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M500,136 L500,122" fill="none" stroke="#37474f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="516" y="132" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">ANT: 2.4 GHz antenna.</text>
+<text x="516" y="148" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Fit it before power-on.</text>
+<rect x="28" y="372" width="330" height="138" rx="6" fill="#fff8e1" stroke="#f9a825" stroke-width="1.4"/>
+<text x="40" y="394" font-size="12" text-anchor="start" font-weight="bold" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">Radio module: wire by signal name.</text>
+<text x="40" y="411" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">⚠ Pin order: VERIFY on the Ebyte datasheet</text>
+<text x="40" y="428" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">   or silkscreen (docs/verified.md #1).</text>
+<text x="40" y="445" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">⚠ TXEN / RXEN: VERIFY the pins exist (#2).</text>
+<text x="40" y="462" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">Both capacitors right at the VCC pin.</text>
+<text x="40" y="479" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">Resets during TX: give the E28 its own</text>
+<text x="40" y="496" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">AMS1117-3.3 from the 5 V rail.</text>
+<text x="30" y="568" font-size="15" text-anchor="start" font-weight="bold" fill="#102a43" font-family="'Segoe UI', Inter, Arial, sans-serif">Power chain</text>
+<path d="M22,625 L68,625" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gpio)"/>
+<text x="22" y="601" font-size="12" text-anchor="start" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">USB-C</text>
+<text x="22" y="615" font-size="12" text-anchor="start" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">5 V in</text>
+<text x="22" y="645" font-size="11" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">charge</text>
+<text x="22" y="659" font-size="11" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">only</text>
+<rect x="70" y="590" width="130" height="80" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="135" y="620" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">TP4056</text>
+<text x="135" y="637" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">charger 1 A</text>
+<text x="135" y="652" font-size="10" text-anchor="middle" font-weight="normal" fill="#486581" font-family="Consolas, 'Cascadia Mono', monospace">B+   B−</text>
+<text x="196" y="619" font-size="9" text-anchor="end" font-weight="normal" fill="#486581" font-family="Consolas, 'Cascadia Mono', monospace">OUT+</text>
+<path d="M110,670 L110,790 L126,790" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M126,774 L126,806" fill="none" stroke="#263238" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M138,781 L138,799" fill="none" stroke="#263238" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M138,790 L170,790 L170,670" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="118" y="770" font-size="13" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">+</text>
+<text x="30" y="834" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">18650 Li-ion</text>
+<text x="30" y="850" font-size="11" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">3.7 V, 2000 mAh</text>
+<text x="30" y="866" font-size="11" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">in holder</text>
+<path d="M200,655 L214,655" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M214,655 L214,665" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M204,665 L224,665" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M207.5,669 L220.5,669" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M211,673 L217,673" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="196" y="652" font-size="9" text-anchor="end" font-weight="normal" fill="#486581" font-family="Consolas, 'Cascadia Mono', monospace">OUT−</text>
+<path d="M200,625 L228,625" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="230" cy="625" r="3" fill="#263238"/>
+<circle cx="262" cy="625" r="3" fill="#263238"/>
+<path d="M231,625 L258,610" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="246" y="603" font-size="11" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">SW1</text>
+<path d="M262,625 L300,625" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="282" cy="625" r="3.5" fill="#795548"/>
+<rect x="300" y="590" width="110" height="80" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="355" y="616" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">MT3608</text>
+<text x="355" y="633" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">boost 7.0 V</text>
+<text x="355" y="648" font-size="10" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">set with no load</text>
+<path d="M355,670 L355,678" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M355,678 L355,688" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M345,688 L365,688" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M348.5,692 L361.5,692" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M352,696 L358,696" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M410,625 L450,625" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="430" y="617" font-size="11" text-anchor="middle" font-weight="bold" fill="#795548" font-family="'Segoe UI', Inter, Arial, sans-serif">7.0 V</text>
+<rect x="450" y="590" width="110" height="80" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="505" y="616" font-size="13" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">AMS1117-5.0</text>
+<text x="505" y="633" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">regulator</text>
+<text x="505" y="648" font-size="10" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">needs ≥ 6.5 V in</text>
+<path d="M505,670 L505,678" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M505,678 L505,688" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M495,688 L515,688" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M498.5,692 L511.5,692" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M502,696 L508,696" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M560,625 L690,625" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="592" y="617" font-size="11" text-anchor="middle" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">5.0 V</text>
+<circle cx="640" cy="625" r="3.5" fill="#c62828"/>
+<path d="M640,625 L640,584" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M640,584 L640,570" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M631,570 L649,570" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="640" y="564" font-size="12" text-anchor="middle" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">+5V</text>
+<path d="M690,625 L720,625" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="625" r="3.5" fill="#c62828"/>
+<text x="730" y="629" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">5V</text>
+<text x="782" y="629" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">supply in</text>
+<path d="M690,720 L720,720" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="720" r="3.5" fill="#e65100"/>
+<text x="730" y="724" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">3V3</text>
+<text x="782" y="724" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">regulator out</text>
+<path d="M690,720 L660,720" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M660,720 L646,720" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M646,711 L646,729" fill="none" stroke="#e65100" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="640" y="724" font-size="12" text-anchor="end" font-weight="bold" fill="#e65100" font-family="'Segoe UI', Inter, Arial, sans-serif">+3V3</text>
+<text x="600" y="744" font-size="11" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">feeds E28, MPU-6050</text>
+<path d="M690,790 L720,790" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="790" r="3.5" fill="#263238"/>
+<text x="730" y="794" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<text x="782" y="794" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">ground</text>
+<path d="M690,790 L664,790" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M664,790 L664,800" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M654,800 L674,800" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M657.5,804 L670.5,804" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M661,808 L667,808" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M282,625 L282,720" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="275" y="720" width="14" height="70" fill="#fff" stroke="#795548" stroke-width="2"/>
+<text x="296" y="759.0" font-size="11" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">R1 100 kΩ</text>
+<path d="M282,790 L282,880" fill="none" stroke="#795548" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="282" cy="880" r="3.5" fill="#00838f"/>
+<path d="M282,880 L690,880" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="470" y="872" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">VBAT ÷ 2 into the ADC</text>
+<rect x="275" y="900" width="14" height="70" fill="#fff" stroke="#795548" stroke-width="2"/>
+<text x="296" y="939.0" font-size="11" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">R2 100 kΩ</text>
+<path d="M282,880 L282,900" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M282,970 L282,984" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M282,984 L282,994" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M272,994 L292,994" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M275.5,998 L288.5,998" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M279,1002 L285,1002" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M690,880 L720,880" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="690" cy="880" r="3.5" fill="#00838f"/>
+<text x="730" y="884" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA0</text>
+<text x="782" y="884" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">ADC battery</text>
+<rect x="28" y="920" width="220" height="100" rx="6" fill="#fff8e1" stroke="#f9a825" stroke-width="1.4"/>
+<text x="40" y="940" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">Set the MT3608 to 7.0 V</text>
+<text x="40" y="957" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">before connecting the load.</text>
+<text x="40" y="974" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">Do not charge while the</text>
+<text x="40" y="991" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">OBU is running.</text>
+<text x="40" y="1008" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">⚠ TP4056 OUT± pads: VERIFY (#5)</text>
+<rect x="1200" y="170" width="220" height="90" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="1310" y="190" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">Neo-6M GPS</text>
+<text x="1310" y="207" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">UART 9600 baud</text>
+<path d="M1040,200 L1070,200" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="200" r="3.5" fill="#2e7d32"/>
+<text x="1030" y="204" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA3</text>
+<text x="978" y="204" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">USART2 RX</text>
+<path d="M1040,236 L1070,236" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="236" r="3.5" fill="#2e7d32"/>
+<text x="1030" y="240" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA2</text>
+<text x="978" y="240" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">USART2 TX</text>
+<path d="M1200,200 L1072,200" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
+<path d="M1070,236 L1198,236" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
+<text x="1210" y="204" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">TX</text>
+<text x="1210" y="240" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">RX</text>
+<text x="1410" y="204" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">VCC</text>
+<text x="1410" y="240" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<path d="M1420,200 L1452,200" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1452,200 L1466,200" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1466,191 L1466,209" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1472" y="204" font-size="12" text-anchor="start" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">+5V</text>
+<path d="M1420,236 L1442,236 L1442,240" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1442,240 L1442,250" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1432,250 L1452,250" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1435.5,254 L1448.5,254" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1439,258 L1445,258" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1510" y="196" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Antenna to the sky, at least</text>
+<text x="1510" y="213" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">10 cm from the radio antenna.</text>
+<text x="1510" y="230" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">⚠ 5 V on VCC: VERIFY (#8)</text>
+<rect x="1200" y="296" width="220" height="130" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="1310" y="316" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">MPU-6050</text>
+<text x="1310" y="333" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">I2C address 0x68</text>
+<path d="M1040,330 L1070,330" fill="none" stroke="#6a1b9a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="330" r="3.5" fill="#6a1b9a"/>
+<text x="1030" y="334" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB6</text>
+<text x="978" y="334" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">I2C1 SCL</text>
+<path d="M1070,330 L1200,330" fill="none" stroke="#6a1b9a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1210" y="334" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">SCL</text>
+<path d="M1040,366 L1070,366" fill="none" stroke="#6a1b9a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="366" r="3.5" fill="#6a1b9a"/>
+<text x="1030" y="370" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB7</text>
+<text x="978" y="370" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">I2C1 SDA</text>
+<path d="M1070,366 L1200,366" fill="none" stroke="#6a1b9a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1210" y="370" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">SDA</text>
+<path d="M1040,402 L1070,402" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="402" r="3.5" fill="#00838f"/>
+<text x="1030" y="406" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB5</text>
+<text x="978" y="406" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">IMU INT (opt.)</text>
+<path d="M1070,402 L1200,402" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1210" y="406" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">INT</text>
+<text x="1410" y="346" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">VCC</text>
+<text x="1410" y="376" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<text x="1410" y="406" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">AD0</text>
+<path d="M1420,342 L1452,342" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1452,342 L1466,342" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1466,333 L1466,351" fill="none" stroke="#e65100" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1472" y="346" font-size="12" text-anchor="start" font-weight="bold" fill="#e65100" font-family="'Segoe UI', Inter, Arial, sans-serif">+3V3</text>
+<path d="M1420,372 L1446,372 L1446,402 L1420,402" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1446,402 L1446,410" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1446,410 L1446,420" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1436,420 L1456,420" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1439.5,424 L1452.5,424" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1443,428 L1449,428" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1510" y="340" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Mount flat and rigid:</text>
+<text x="1510" y="357" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">X to the front, Y left, Z up.</text>
+<text x="1510" y="374" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Module has I2C pull-ups.</text>
+<text x="1510" y="391" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">AD0 to GND gives 0x68.</text>
+<path d="M1040,520 L1070,520" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="520" r="3.5" fill="#00838f"/>
+<text x="1030" y="524" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB8</text>
+<text x="978" y="524" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">buzzer</text>
+<path d="M1070,520 L1110,520" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1110" y="513" width="60" height="14" fill="#fff" stroke="#00838f" stroke-width="2"/>
+<text x="1140.0" y="508" font-size="11" text-anchor="middle" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">1 kΩ</text>
+<path d="M1170,520 L1225,520" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1240" cy="520" r="22" fill="#fff" stroke="#263238" stroke-width="1.6"/>
+<path d="M1228,507 L1228,533" fill="none" stroke="#263238" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1228,514 L1250,502 L1250,470" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1228,526 L1250,538" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gpio)"/>
+<path d="M1250,538 L1250,556" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1250,556 L1250,566" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1240,566 L1260,566" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1243.5,570 L1256.5,570" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1247,574 L1253,574" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1276" y="542" font-size="11" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Q1 BC547</text>
+<path d="M1250,470 L1300,470" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1300" y="456" width="60" height="28" rx="4" fill="#fff" stroke="#263238" stroke-width="1.6"/>
+<text x="1330" y="474" font-size="11" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">BZ1</text>
+<text x="1294" y="466" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">−</text>
+<text x="1368" y="466" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">+</text>
+<path d="M1360,470 L1404,470" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1404,470 L1418,470" fill="none" stroke="#c62828" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1418,461 L1418,479" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1424" y="474" font-size="12" text-anchor="start" font-weight="bold" fill="#c62828" font-family="'Segoe UI', Inter, Arial, sans-serif">+5V</text>
+<text x="1330" y="449" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Active buzzer 5 V</text>
+<path d="M1040,610 L1070,610" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="610" r="3.5" fill="#00838f"/>
+<text x="1030" y="614" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB14</text>
+<text x="978" y="614" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">LED red</text>
+<path d="M1070,610 L1110,610" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1110" y="603" width="60" height="14" fill="#fff" stroke="#00838f" stroke-width="2"/>
+<text x="1140.0" y="598" font-size="11" text-anchor="middle" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">330 Ω</text>
+<path d="M1170,610 L1200,610" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1206,601 L1222,610 L1206,619 Z" fill="#e53935" stroke="#263238" stroke-width="1.5"/>
+<path d="M1222,601 L1222,619" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1200,610 L1206,610" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1222,610 L1230,610" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1212,599 L1218,592" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1219,599 L1225,592" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1230,610 L1252,610 L1252,612" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1252,612 L1252,622" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1242,622 L1262,622" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1245.5,626 L1258.5,626" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1249,630 L1255,630" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1290" y="614" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Red: critical warning, SOS</text>
+<path d="M1040,660 L1070,660" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="660" r="3.5" fill="#00838f"/>
+<text x="1030" y="664" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB15</text>
+<text x="978" y="664" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">LED yellow</text>
+<path d="M1070,660 L1110,660" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1110" y="653" width="60" height="14" fill="#fff" stroke="#00838f" stroke-width="2"/>
+<text x="1140.0" y="648" font-size="11" text-anchor="middle" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">330 Ω</text>
+<path d="M1170,660 L1200,660" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1206,651 L1222,660 L1206,669 Z" fill="#fbc02d" stroke="#263238" stroke-width="1.5"/>
+<path d="M1222,651 L1222,669" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1200,660 L1206,660" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1222,660 L1230,660" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1212,649 L1218,642" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1219,649 L1225,642" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1230,660 L1252,660 L1252,662" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1252,662 L1252,672" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1242,672 L1262,672" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1245.5,676 L1258.5,676" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1249,680 L1255,680" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1290" y="664" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Yellow: caution</text>
+<path d="M1040,710 L1070,710" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="710" r="3.5" fill="#00838f"/>
+<text x="1030" y="714" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA8</text>
+<text x="978" y="714" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">LED green</text>
+<path d="M1070,710 L1110,710" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1110" y="703" width="60" height="14" fill="#fff" stroke="#00838f" stroke-width="2"/>
+<text x="1140.0" y="698" font-size="11" text-anchor="middle" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">330 Ω</text>
+<path d="M1170,710 L1200,710" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1206,701 L1222,710 L1206,719 Z" fill="#43a047" stroke="#263238" stroke-width="1.5"/>
+<path d="M1222,701 L1222,719" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1200,710 L1206,710" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1222,710 L1230,710" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1212,699 L1218,692" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1219,699 L1225,692" fill="none" stroke="#78909c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1230,710 L1252,710 L1252,712" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1252,712 L1252,722" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1242,722 L1262,722" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1245.5,726 L1258.5,726" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1249,730 L1255,730" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1290" y="714" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Green: normal, GPS fix</text>
+<path d="M1040,768 L1070,768" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="768" r="3.5" fill="#00838f"/>
+<text x="1030" y="772" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PB9</text>
+<text x="978" y="772" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SOS button</text>
+<path d="M1070,768 L1200,768" fill="none" stroke="#00838f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1202" cy="768" r="3" fill="#263238"/>
+<circle cx="1236" cy="768" r="3" fill="#263238"/>
+<path d="M1198,756 L1240,756" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1219,756 L1219,746" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1238,768 L1252,768 L1252,770" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1252,770 L1252,780" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1242,780 L1262,780" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1245.5,784 L1258.5,784" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1249,788 L1255,788" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1290" y="772" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Push button: hold to cancel SOS.</text>
+<text x="1290" y="789" font-size="11" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Internal pull-up, pressed = LOW.</text>
+<rect x="1200" y="830" width="220" height="92" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="1310" y="850" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">USB-TTL adapter</text>
+<text x="1310" y="867" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">debug log, 115200 baud</text>
+<path d="M1040,862 L1070,862" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="862" r="3.5" fill="#2e7d32"/>
+<text x="1030" y="866" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA9</text>
+<text x="978" y="866" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">USART1 TX</text>
+<path d="M1040,898 L1070,898" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="898" r="3.5" fill="#2e7d32"/>
+<text x="1030" y="902" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA10</text>
+<text x="978" y="902" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">USART1 RX</text>
+<path d="M1070,862 L1198,862" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
+<path d="M1200,898 L1072,898" fill="none" stroke="#2e7d32" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-uart)"/>
+<text x="1210" y="866" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">RX</text>
+<text x="1210" y="902" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">TX</text>
+<text x="1410" y="884" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<path d="M1420,880 L1442,880 L1442,884" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1442,884 L1442,894" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1432,894 L1452,894" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1435.5,898 L1448.5,898" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1439,902 L1445,902" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1510" y="860" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">CP2102 / CH340, 3.3 V logic.</text>
+<text x="1510" y="877" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Optional: gateway debug output.</text>
+<rect x="1200" y="938" width="220" height="86" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="1.6"/>
+<text x="1310" y="958" font-size="15" text-anchor="middle" font-weight="bold" fill="#1f2933" font-family="'Segoe UI', Inter, Arial, sans-serif">ST-Link V2</text>
+<text x="1310" y="975" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SWD programming</text>
+<path d="M1040,970 L1070,970" fill="none" stroke="#546e7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="970" r="3.5" fill="#546e7a"/>
+<text x="1030" y="974" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA13</text>
+<text x="978" y="974" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SWDIO</text>
+<path d="M1040,1004 L1070,1004" fill="none" stroke="#546e7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1070" cy="1004" r="3.5" fill="#546e7a"/>
+<text x="1030" y="1008" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">PA14</text>
+<text x="978" y="1008" font-size="12" text-anchor="end" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">SWCLK</text>
+<path d="M1070,970 L1200,970" fill="none" stroke="#546e7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1070,1004 L1200,1004" fill="none" stroke="#546e7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1210" y="974" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">SWDIO</text>
+<text x="1210" y="1008" font-size="13" text-anchor="start" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">SWCLK</text>
+<text x="1410" y="974" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">3.3V</text>
+<text x="1410" y="1008" font-size="13" text-anchor="end" font-weight="bold" fill="#1f2933" font-family="Consolas, 'Cascadia Mono', monospace">GND</text>
+<path d="M1420,970 L1452,970" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1452,970 L1466,970" fill="none" stroke="#e65100" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1466,961 L1466,979" fill="none" stroke="#e65100" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1472" y="974" font-size="12" text-anchor="start" font-weight="bold" fill="#e65100" font-family="'Segoe UI', Inter, Arial, sans-serif">+3V3</text>
+<path d="M1420,1004 L1442,1004 L1442,1008" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1442,1008 L1442,1018" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1432,1018 L1452,1018" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1435.5,1022 L1448.5,1022" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1439,1026 L1445,1026" fill="none" stroke="#263238" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1510" y="966" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Use the 4-pin SWD header on the</text>
+<text x="1510" y="983" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Blue Pill; wire by its labels.</text>
+<path d="M880,1050 L880,1084" fill="none" stroke="#546e7a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-gpio)"/>
+<text x="880" y="1040" font-size="11" text-anchor="middle" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">micro-USB (PA11 D−, PA12 D+)</text>
+<text x="896" y="1080" font-size="12" text-anchor="start" font-weight="bold" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">Laptop: USB CDC. OBU #1 test output; OBU #2 Modbus RTU slave ID 1.</text>
+<text x="30" y="1114" font-size="13" text-anchor="start" font-weight="bold" fill="#102a43" font-family="'Segoe UI', Inter, Arial, sans-serif">Wire colours</text>
+<path d="M30,1134 L58,1134" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="1138" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">5 V rail</text>
+<path d="M162,1134 L190,1134" fill="none" stroke="#e65100" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="198" y="1138" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">3.3 V rail</text>
+<path d="M294,1134 L322,1134" fill="none" stroke="#795548" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="330" y="1138" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">battery, 7 V</text>
+<path d="M426,1134 L454,1134" fill="none" stroke="#263238" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="462" y="1138" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">ground</text>
+<path d="M558,1134 L586,1134" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="594" y="1138" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">SPI</text>
+<path d="M30,1158 L58,1158" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="1162" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">UART</text>
+<path d="M162,1158 L190,1158" fill="none" stroke="#6a1b9a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="198" y="1162" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">I2C</text>
+<path d="M294,1158 L322,1158" fill="none" stroke="#00838f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="330" y="1162" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">GPIO, ADC</text>
+<path d="M426,1158 L454,1158" fill="none" stroke="#546e7a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="462" y="1162" font-size="12" text-anchor="start" font-weight="normal" fill="#37474f" font-family="'Segoe UI', Inter, Arial, sans-serif">USB, SWD</text>
+<text x="30" y="1196" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Blue Pill silkscreen drops the P: PA5 is printed A5. All grounds are common.</text>
+<rect x="1180" y="1104" width="552" height="96" rx="6" fill="#f5f7fa" stroke="#9fb3c8" stroke-width="1.2"/>
+<text x="1196" y="1128" font-size="13" text-anchor="start" font-weight="bold" fill="#102a43" font-family="'Segoe UI', Inter, Arial, sans-serif">V2V communication with SCADA: OBU #1 and OBU #2</text>
+<text x="1196" y="1148" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Source: docs/V2V_BUILD_GUIDE.md §S6 (power §S6.1, wiring §S6.8)</text>
+<text x="1196" y="1166" font-size="12" text-anchor="start" font-weight="normal" fill="#486581" font-family="'Segoe UI', Inter, Arial, sans-serif">Drawn by tools/make_circuit.py from firmware/v2v_obu/config.h</text>
+<text x="1196" y="1184" font-size="12" text-anchor="start" font-weight="normal" fill="#5d4037" font-family="'Segoe UI', Inter, Arial, sans-serif">⚠ = check and record in docs/verified.md before wiring</text>
+</svg>

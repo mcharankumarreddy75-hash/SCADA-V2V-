@@ -142,6 +142,11 @@ sequenceDiagram
 
 Radio and microcontroller pin map: `firmware/v2v_obu/config.h` (section "Pins").
 
+**Circuit diagram:** [`docs/circuit/`](docs/circuit/README.md) (SVG and PNG, with the bring-up order and the
+items to verify before wiring). `tools/make_circuit.py` draws it from the pins in `config.h`.
+
+![OBU circuit diagram](docs/circuit/v2v_obu_circuit.svg)
+
 ### 3.2 Bill of materials (spec §S5)
 
 Ordered parts (approximate prices as recorded in the spec):
@@ -170,6 +175,7 @@ micro-USB data cable, USB-TTL adapter (CP2102 or CH340) for the debug UART, opti
 │   ├── V2V_BUILD_GUIDE.md        build guide and specification (source of truth)
 │   ├── V2V_SCADA_Project_Plan.md older draft (the build guide wins)
 │   ├── verified.md               answers to hardware VERIFY items
+│   ├── circuit/                  OBU circuit diagram (SVG, PNG) and wiring notes
 │   ├── test_plan.md              field test plan A1–A14, tuning T1–T2, results table
 │   ├── report_material.md        text for the project report
 │   ├── demo_script.md            10-minute viva demo, outdoor and indoor versions
@@ -185,10 +191,12 @@ micro-USB data cable, USB-TTL adapter (CP2102 or CH340) for the debug UART, opti
 │   │   ├── gateway.*, modbus_rtu.*        Modbus RTU slave (gateway build only; modbus_rtu is portable)
 │   │   └── sim.*                 SIM_MODE simulated GPS
 │   ├── bringup/                  t1–t7 bring-up sketches (Phase 2)
-│   └── drivertest/               driver test sketch (Phase 4)
+│   └── drivertest/               driver test sketch (Phase 4; run tools/sync_drivertest.py first)
 ├── tools/
 │   ├── flash.py                  compile and upload one OBU build (vehicle, gateway, sim, log)
 │   ├── fqbn.txt                  board name used by arduino-cli
+│   ├── make_circuit.py           draws docs/circuit/v2v_obu_circuit.svg from config.h
+│   ├── sync_drivertest.py        copies the drivers into firmware/drivertest
 │   ├── serial_log.py             timestamped serial logger (--list shows ports)
 │   ├── modbus_probe.py           read and decode the gateway registers; send commands
 │   ├── gateway_sim.py            Modbus TCP gateway simulator (no hardware)
@@ -485,8 +493,12 @@ antenna connector, TP4056 protection pads, Blue Pill flash size and clone status
   default route follows a real road; firmware SIM_MODE still moves in a straight line from the placeholder point.
 - **Flash size.** The chosen board type (128 KB) is an assumption until the Blue Pill's flash size is confirmed.
 - **Third-party warning.** One `-Wimplicit-fallthrough` warning comes from TinyGPSPlus (see §6).
-- **Stale help text.** `tools/flash.py --help` still describes `--log` as "reserved for Phase 8, no other effect".
-  The logging build is implemented (`LOG_MODE == 1` in `v2v_obu.ino`), and this README describes it correctly.
+- **Non-blocking radio transmit.** The Phase 4 prompt describes `radio_send` as a blocking transmit. The firmware
+  now starts the transmit and lets `radio_service()` finish it when DIO1 reports TX done, so the loop is no longer
+  held for the ~12 ms time on air of each packet (the 100 Hz detectors no longer miss samples). Packets sent
+  meanwhile wait in a 4-entry FIFO (`txdrop=` in the debug line counts overflows). Not yet run on hardware:
+  if the radio misbehaves during bring-up, set `RADIO_TX_NONBLOCKING 0` in `config.h` for the original behaviour.
+  The 1 Hz debug line also reports the slowest loop pass of the last second (`loop=...us`).
 - **No radio ranging, no dead reckoning, no OLED** (Level 3, not built).
 
 ---

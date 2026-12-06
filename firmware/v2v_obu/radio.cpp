@@ -31,6 +31,15 @@ typedef struct {
 
 static event_entry_t events[RADIO_EVENT_QUEUE_SIZE];
 
+// non-blocking transmit state (see start_tx / tx_poll below)
+static bool tx_busy = false;
+static uint32_t tx_start_ms = 0;
+static uint32_t tx_timeout_ms = 0;
+static v2v_packet_t tx_fifo[RADIO_TX_FIFO_SIZE];
+static uint8_t tx_head = 0;
+static uint8_t tx_len = 0;
+static uint32_t tx_drops = 0;
+
 void radio_isr() {
     rf_flag = true;
 }
@@ -52,6 +61,11 @@ bool radio_init() {
     if (st != RADIOLIB_ERR_NONE) return false;
 
     radio_chip.setDio1Action(radio_isr);
+    // TX timeout as in RadioLib transmit(): base + RADIO_TX_TIMEOUT_TOA_X x time on air
+    tx_timeout_ms = RADIO_TX_TIMEOUT_BASE_MS +
+                    (uint32_t)(radio_chip.getTimeOnAir(RADIO_PAYLOAD_LEN) * RADIO_TX_TIMEOUT_TOA_X / 1000);
+    tx_busy = false;
+    tx_len = 0;
     randomSeed(micros());
     rf_flag = false;
     st = radio_chip.startReceive();
@@ -85,23 +99,80 @@ static bool read_packet(radio_rx_t *rx) {
 }
 
 // A packet that arrived just before a transmit is read out first and kept here, so the
-// TX-done flag clear below cannot discard it. radio_service() returns it on its next call.
+// TX-done flag below cannot discard it. radio_service() returns it on its next call.
 static radio_rx_t pending_rx;
 static bool pending_valid = false;
 
+// Non-blocking transmit. RadioLib's transmit() is startTransmit() plus a busy-wait on DIO1 for the
+// whole time on air (~12 ms per packet), which held up the 100 Hz loop. Here the transmit is started
+// and the loop goes on; radio_service() finishes it when DIO1 reports TX done (or after the same
+// timeout RadioLib uses) and puts the chip back in receive. Packets sent meanwhile wait in a small FIFO.
+// (TX state is declared at the top of the file.)
+
+static bool start_tx(const v2v_packet_t *pkt) {
+    if (rf_flag) {                                         // unread RX waiting (§S7.3)
+        rf_flag = false;
+        if (!pending_valid) pending_valid = read_packet(&pending_rx);
+    }
+    radio_chip.standby();
+    rf_flag = false;
+    int16_t st = radio_chip.startTransmit((const uint8_t *)pkt, RADIO_PAYLOAD_LEN);
+    if (st != RADIOLIB_ERR_NONE) {
+        radio_chip.startReceive();
+        return false;
+    }
+    tx_busy = true;
+    tx_start_ms = millis();
+    return true;
+}
+
+// Finishes the running transmit once DIO1 rose (TX done) or the timeout passed. Reads millis() itself:
+// the caller's loop time can be older than tx_start_ms, which would wrap and end the TX at once.
+static void tx_poll(void) {
+    if (!tx_busy) return;
+    bool done = rf_flag;                                   // in TX, DIO1 means TX done
+    if (!done && (uint32_t)(millis() - tx_start_ms) <= tx_timeout_ms) return;
+    rf_flag = false;
+    radio_chip.finishTransmit();                           // clears IRQ, standby (RF switch off)
+    tx_busy = false;
+    if (done) tx_count++;
+    radio_chip.startReceive();
+}
+
+// Starts the next queued packet when the radio is free.
+static void tx_kick(void) {
+    while (!tx_busy && tx_len > 0) {
+        v2v_packet_t p = tx_fifo[tx_head];
+        tx_head = (uint8_t)((tx_head + 1) % RADIO_TX_FIFO_SIZE);
+        tx_len--;
+        if (enabled) start_tx(&p);                         // below cut-off: queued packets dropped
+    }
+}
+
 bool radio_send(const v2v_packet_t *pkt) {
     if (!ok || !enabled || pkt == NULL) return false;
+#if !RADIO_TX_NONBLOCKING
+    // original Phase 4 behaviour: blocking transmit (~12 ms), then back to receive
     if (rf_flag) {                                         // unread RX waiting (§S7.3)
         rf_flag = false;
         if (!pending_valid) pending_valid = read_packet(&pending_rx);
         else radio_chip.startReceive();                    // one slot only; newer packet is lost
     }
     int16_t st = radio_chip.transmit((const uint8_t *)pkt, RADIO_PAYLOAD_LEN);
-    // DIO1 also rose for TX-done: discard that edge so it is not read as a packet.
-    rf_flag = false;
+    rf_flag = false;                                       // DIO1 also rose for TX-done: discard that edge
     radio_chip.startReceive();
     if (st != RADIOLIB_ERR_NONE) return false;
     tx_count++;
+    return true;
+#endif
+    tx_poll();
+    if (!tx_busy && tx_len == 0) return start_tx(pkt);
+    if (tx_len >= RADIO_TX_FIFO_SIZE) {                    // full: this packet is dropped
+        tx_drops++;
+        return false;
+    }
+    tx_fifo[(tx_head + tx_len) % RADIO_TX_FIFO_SIZE] = *pkt;
+    tx_len++;
     return true;
 }
 
@@ -125,17 +196,20 @@ bool radio_service(uint32_t now_ms, radio_rx_t *rx) {
     bool got = false;
     if (!ok) return false;
 
+    tx_poll();
+    tx_kick();
+
     if (pending_valid && rx != NULL) {                     // packet saved by radio_send()
         *rx = pending_rx;
         pending_valid = false;
         got = true;
-    } else if (rf_flag) {
+    } else if (rf_flag && !tx_busy) {                      // while transmitting, DIO1 is TX done
         rf_flag = false;
         if (rx != NULL) got = read_packet(rx);
         else { radio_chip.startReceive(); }
     }
 
-    // One due event copy per call; TX ~12 ms so the loop is not held long.
+    // One due event copy per call (queued behind a running transmit, never waited for).
     for (int i = 0; i < RADIO_EVENT_QUEUE_SIZE; i++) {
         event_entry_t *e = &events[i];
         if (!e->used) continue;
@@ -159,6 +233,14 @@ void radio_set_enabled(bool en) {
 
 uint32_t radio_tx_total() {
     return tx_count;
+}
+
+uint32_t radio_tx_drops() {
+    return tx_drops;
+}
+
+bool radio_tx_busy() {
+    return tx_busy;
 }
 
 uint32_t radio_crc_errors() {

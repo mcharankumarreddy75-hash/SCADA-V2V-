@@ -208,7 +208,7 @@ field test A11 measures the time from switch-off to the alarm; the target is bel
 
 ### 36. Why does the code avoid dynamic memory, and how is the loop kept non-blocking?
 The STM32F103 has 20 KB of RAM and no heap is used, so memory use is fixed and known. The main loop uses timed tasks (IMU and detectors every 10 ms, FCW every 50 ms,
-gateway registers every 100 ms, once-a-second tasks). The only blocking calls are the radio transmission (about 12 ms) and the boot sequence. A 2 s
+gateway registers every 100 ms, once-a-second tasks). The radio transmission is non-blocking too: the packet is started and the loop carries on while it is on air (about 12 ms); a DIO1 interrupt marks TX done. The only blocking work is the boot sequence. A 2 s
 watchdog resets the board if the loop stops.
 
 ### 37. How did you test the logic without the hardware?

@@ -1,8 +1,9 @@
 // v2v_obu.ino - Phase 5: full OBU firmware (spec S10.5 scheduler, S4.5 states, S7, S8, S9, S11.4).
 //
 // Owner of g_app (app_state.h). Gateway code (gateway.cpp) is compiled only when IS_GATEWAY=1.
-// Loop rules: no blocking calls. The only blocking work is the radio TX (radio_send, ~12 ms per
-// packet, by design of the Phase 4 driver) and the boot sequence in setup().
+// Loop rules: no blocking calls. Radio TX is non-blocking (radio_send starts or queues a packet,
+// radio_service finishes it); the only blocking work is the boot sequence in setup().
+// The 1 Hz debug line reports the slowest loop pass of the last second (loop=...us).
 // Debug text is written only as far as the UART / USB transmit buffers have room (never waits).
 
 #include <Arduino.h>
@@ -50,6 +51,7 @@ static uint32_t next_gw_ms = 0;
 static uint32_t next_sec_ms = 0;
 
 static radio_rx_t rx_buf;
+static uint32_t loop_max_us = 0;          // slowest loop() pass since the last debug line
 
 // Debug line: formatted once per second, drained to each port without blocking.
 static char log_buf[DEBUG_LINE_MAX];
@@ -500,11 +502,15 @@ static void build_log(uint32_t now) {
 
     fmt_tenths(tb, sizeof tb, g_app.min_ttc_s);
     at = put(log_buf, DEBUG_LINE_MAX, at,
-             " | lvl=%u minttc=%s | bat=%u%% low=%u | rx=%lu tx=%lu crc=%lu imu=%u\n",
+             " | lvl=%u minttc=%s | bat=%u%% low=%u | rx=%lu tx=%lu txdrop=%lu crc=%lu imu=%u"
+             " loop=%luus\n",
              (unsigned)g_app.warn_level, tb,
              (unsigned)pw->pct, (unsigned)pw->low,
              (unsigned long)g_app.rx_valid_total, (unsigned long)radio_tx_total(),
-             (unsigned long)g_app.crc_errors, (unsigned)g_app.imu_ok);
+             (unsigned long)radio_tx_drops(),
+             (unsigned long)g_app.crc_errors, (unsigned)g_app.imu_ok,
+             (unsigned long)loop_max_us);
+    loop_max_us = 0;
 
     log_len = at;
     log_pos_uart = 0;
@@ -595,6 +601,7 @@ void setup() {
 }
 
 void loop() {
+    uint32_t t0_us = micros();
     uint32_t now = millis();
 
     // Position source: simulated (SIM_MODE) or NMEA from the GPS.
@@ -659,4 +666,6 @@ void loop() {
 #endif
 
     IWatchdog.reload();
+    uint32_t dt_us = micros() - t0_us;
+    if (dt_us > loop_max_us) loop_max_us = dt_us;
 }

@@ -646,7 +646,7 @@ export default {
         try {
           map = new ml.Map({ container: el, style: this.mlStyle(), center: [78.4867, 17.385], zoom: 17, pitch: 58, maxPitch: 70, interactive: false, attributionControl: { compact: true }, fadeDuration: 0 })
         } catch (e) { clearTimeout(to); this.mlFail('the 3D map needs WebGL (' + e.message + ')'); return }
-        const S = { map, ml, marks: {}, anim: {}, cam: null, bad: 0, good: 0, last: performance.now() }
+        const S = { map, ml, marks: {}, anim: {}, cam: null, bad: 0, good: 0, last: performance.now(), dirty: true, settled: false }
         this.$_ml = S
         map.on('data', (e) => { if (e.dataType === 'source' && e.sourceId === 'omt' && e.tile) S.good += 1 })   // map tiles only, not the vehicle layers
         // a failing tile service still lets the map "load" (empty): no tile within 6 s of an error -> drawn scene
@@ -661,7 +661,7 @@ export default {
           this.mlState = 'ok'
           this.$nextTick(() => { map.resize(); this.mlTarget() })
         })
-        S.ro = new ResizeObserver(() => map.resize()); S.ro.observe(el)
+        S.ro = new ResizeObserver(() => { map.resize(); S.dirty = true }); S.ro.observe(el)
         const loop = () => { this.mlFrame(); S.raf = requestAnimationFrame(loop) }
         S.raf = requestAnimationFrame(loop)
       }).catch((e) => { clearTimeout(to); this.mlFail(e.message) })
@@ -705,9 +705,11 @@ export default {
         S.anim[v.id] = { from: a ? this.mlPos(a, now) : to, to, t0: now, v }
       }
       for (const id of Object.keys(S.anim)) if (!seen.has(id)) delete S.anim[id]
+      S.dirty = true
     },
     mlPos (a, now) {
-      const u = this.$_rm && this.$_rm.matches ? 1 : Math.min(1, (now - a.t0) / 280)
+      const ML_GLIDE_MS = 280   // glide from the drawn position to the new GPS fix (data every 250 ms)
+      const u = this.$_rm && this.$_rm.matches ? 1 : Math.min(1, (now - a.t0) / ML_GLIDE_MS)
       const dh = ((a.to.h - a.from.h + 540) % 360) - 180
       return { lat: a.from.lat + (a.to.lat - a.from.lat) * u, lon: a.from.lon + (a.to.lon - a.from.lon) * u, h: (a.from.h + dh * u + 360) % 360 }
     },
@@ -715,8 +717,16 @@ export default {
       const S = this.$_ml
       if (!S || this.mlState !== 'ok' || this.view !== '3d') return
       const map = S.map
-      const now = performance.now(); const dt = Math.min(0.1, (now - S.last) / 1000); S.last = now
+      // Work only when something changes, at most 30 times a second: data arrives at 4 Hz and the glide
+      // between updates is smooth at 30 fps. Idle (no glide, camera settled, no new data): nothing to do.
+      const ML_FRAME_MS = 1000 / 30; const ML_GLIDE_MS = 280
+      const now = performance.now()
+      if (now - S.last < ML_FRAME_MS) return
       const ids = Object.keys(S.anim)
+      const gliding = ids.some((id) => now - S.anim[id].t0 < ML_GLIDE_MS)
+      if (!gliding && !S.dirty && S.settled) return
+      S.dirty = false
+      const dt = Math.min(0.1, (now - S.last) / 1000); S.last = now
       const COL = { ok: '#39d98a', warn: '#f5b841', crit: '#ff5d52', unk: '#7b8fa4' }
       const feats = []
       const pos = {}
@@ -779,7 +789,7 @@ export default {
     mlCamera (pos, dt) {
       const S = this.$_ml
       const ids = Object.keys(pos)
-      if (!ids.length) return
+      if (!ids.length) { S.settled = true; return }
       const vr = this.vs.find((v) => v.mine) || this.vs.find((v) => v.isGateway) || this.vs[0]
       const ref = (vr && pos[vr.id]) || pos[ids[0]]
       const rad = Math.PI / 180; const h = ref.h * rad; const mx = 111320 * Math.cos(ref.lat * rad)
@@ -799,11 +809,15 @@ export default {
       const snap = !S.cam || (this.$_rm && this.$_rm.matches)
       const k = (rate) => (snap ? 1 : 1 - Math.exp(-dt * rate))
       const c = S.cam || { lat, lon, b: ref.h, z: zoom }
+      const before = [c.lat, c.lon, c.b]
       c.lat += (lat - c.lat) * k(6); c.lon += (lon - c.lon) * k(6)
       // the map turns slowly and ignores small wiggles, so the view stays calm through bends and junctions
       const db = (((ref.h - c.b) + 540) % 360) - 180
       if (snap || Math.abs(db) > 4) c.b = (c.b + (db - Math.sign(db) * (snap ? 0 : 4)) * k(1.1) + 360) % 360
       c.z += (zoom - c.z) * k(2)
+      // settled: the camera no longer moves visibly (lets mlFrame skip idle frames)
+      S.settled = Math.abs(c.lat - before[0]) < 1e-7 && Math.abs(c.lon - before[1]) < 1e-7 && c.b === before[2] && Math.abs(zoom - c.z) < 0.002 &&
+        Math.abs(lat - c.lat) < 2e-7 && Math.abs(lon - c.lon) < 2e-7
       S.cam = c
       S.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch, padding: { left: Z.l, top: Z.t, right: Math.max(0, F.w - Z.r), bottom: Math.max(0, F.h - Z.b) } })
     },
@@ -812,7 +826,7 @@ export default {
       this.view = v
       if (persist) localStorage.setItem('v2v-twin-view', v)
       if (v === 'aerial') this.$nextTick(() => { if (this.$_lf) { this.$_lf.map.invalidateSize(); this.twinFollow() } })
-      if (v === '3d') this.$nextTick(() => { if (this.$_ml) { this.$_ml.map.resize(); this.$_ml.cam = null } })
+      if (v === '3d') this.$nextTick(() => { if (this.$_ml) { this.$_ml.map.resize(); this.$_ml.cam = null; this.$_ml.dirty = true } })
     },
     // Free area of the scene: two candidate rectangles (px, relative to the scene) that no overlay covers:
     // the column between the left and right panels, and the band below all top panels. Overlays that sit
@@ -844,7 +858,7 @@ export default {
         .filter((z) => z.r - z.l >= 120 && z.b - z.t >= 80)
       if (!zones.length) zones.push({ l: g, t: g, r: W - g, b: H - g })
       const fr = { w: W, h: H, zones }
-      if (JSON.stringify(fr) !== JSON.stringify(this.fr)) this.fr = fr
+      if (JSON.stringify(fr) !== JSON.stringify(this.fr)) { this.fr = fr; if (this.$_ml) this.$_ml.dirty = true }
     },
     // the zone that fits a needW x needH box best (largest common scale)
     pickZone (F, needW, needH) {

@@ -1,5 +1,5 @@
-// Phase 4 driver test. Compiles the drivers from firmware/v2v_obu (see tools/sync_drivertest.py
-// or the --library build in the Phase 4 notes). Output over USB Serial, 115200 (CDC ignores baud).
+// Phase 4 driver test. Compiles the drivers from firmware/v2v_obu: run `python tools/sync_drivertest.py`
+// first (copies them into this folder, git-ignored). Output over USB Serial, 115200 (CDC ignores baud).
 //   Once per second: GPS, IMU, battery, button, radio counters.
 //   Every received radio packet: hex, RSSI, SNR, pkt_validate result.
 //   Input: digit 1-7 plays alert pattern 1-7 for 3 s; 'p' sends one test BSM.
