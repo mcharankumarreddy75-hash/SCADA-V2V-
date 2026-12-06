@@ -60,7 +60,7 @@
         <div class="vx-card-b">
           <p class="vx-muted" style="margin:0 0 12px;font-size:13.5px">Ping makes the gateway send a PING over the radio; the other vehicle answers with a PONG. One-way latency is estimated as half the round trip.</p>
           <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-            <button class="vx-btn primary" :disabled="!online" @click="ping"><v-icon icon="mdi-radar" size="18"></v-icon>Send ping</button>
+            <button class="vx-btn primary" :disabled="!canSend" @click="ping"><v-icon icon="mdi-radar" size="18"></v-icon>Send ping</button>
             <div><div class="vx-faint" style="font-size:12px">Last round trip</div><b class="vx-num" style="font-size:20px">{{ gw && gw.rttMs ? gw.rttMs + ' ms' : 'not measured' }}</b></div>
             <div><div class="vx-faint" style="font-size:12px">One-way estimate</div><b class="vx-num" style="font-size:20px">{{ gw && gw.rttMs ? fx(gw.rttMs / 2, 1, ' ms') : '—' }}</b></div>
           </div>
@@ -130,7 +130,7 @@ export default {
     }
   },
   methods: {
-    ping () { this.send({ topic: 'ui_cmd', payload: { name: 'ping', target: 0 } }); this.pinged = Date.now() }
+    ping () { if (!this.canSend) return; this.send({ topic: 'ui_cmd', payload: { name: 'ping', target: 0 } }); this.pinged = Date.now() }
   }
 }
 </script>

@@ -11,15 +11,15 @@
         <div class="vx-kpi-ic"><v-icon icon="mdi-car-side" size="30"></v-icon></div>
         <div class="vx-kpi-main">
           <div class="vx-kpi-top">
-            <span class="vx-kpi-t" :title="isOwner ? 'My vehicle' : ''">{{ isOwner ? me.vehicle : (v.v ? vName(v.v) : 'Vehicle ' + v.id) }}</span>
-            <span class="vx-badge" :class="v.v && v.v.online && online ? 's-ok' : (v.v ? 's-crit' : 's-unk')">{{ v.v ? (v.v.online && online ? 'Online' : 'Offline') : 'Not heard' }}</span>
+            <span class="vx-kpi-t" :title="isOwner ? 'My vehicle' : ''">{{ isOwner ? me.vehicle : (v.v ? vName(v.v) : 'Vehicles') }}</span>
+            <span class="vx-badge" :class="v.v && v.v.online && online ? 's-ok' : (v.v ? 's-crit' : 's-unk')">{{ v.v ? (v.v.online && online ? 'Online' : 'Offline') : 'None' }}</span>
           </div>
           <template v-if="v.v">
             <div class="vx-kpi-v vx-num">{{ Math.round(v.v.speed) }}<small>km/h</small></div>
             <div class="vx-kpi-s"><span><v-icon icon="mdi-navigation-variant" size="14"></v-icon> {{ v.v.dir }}</span>
               <span :class="v.v.gpsValid ? '' : 't-warn'"><v-icon icon="mdi-crosshairs-gps" size="14"></v-icon> {{ v.v.gpsValid ? 'GPS ' + v.v.sats + ' sats' : 'No GPS fix' }}</span></div>
           </template>
-          <div v-else class="vx-kpi-s">No messages from this vehicle yet</div>
+          <div v-else class="vx-kpi-s">{{ isOwner ? 'Your OBU is not reporting' : 'No OBU reporting' }}</div>
         </div>
       </div>
 
@@ -80,7 +80,7 @@
             </div>
             <button class="vx-btn sm ovx-fit" @click="mapFit" title="Zoom to show all vehicles"><v-icon icon="mdi-fit-to-screen-outline" size="16"></v-icon>Fit vehicles</button>
             <div v-if="mapErr" class="vx-empty" style="position:absolute;inset:0"><v-icon icon="mdi-map-marker-off" size="34"></v-icon>Map unavailable: {{ mapErr }}</div>
-            <div v-else-if="m && !vs.some((v) => v.gpsValid)" class="vx-map-over" style="left:50px;bottom:10px">No vehicle has a GPS fix, so nothing can be placed on the map.</div>
+            <div v-else-if="m && !vs.some((v) => v.gpsValid)" class="vx-map-over" style="left:50px;bottom:10px">{{ vs.length ? 'No vehicle has a GPS fix, so nothing can be placed on the map.' : 'No OBU reporting, so no vehicle is shown.' }}</div>
           </div>
         </div>
       </div>
@@ -176,8 +176,8 @@
             </div>
           </div>
           <div v-if="!isOwner" class="ovx-quick">
-            <button class="vx-btn sm" :disabled="!online" @click="cmd('ping')"><v-icon icon="mdi-timer-outline" size="16"></v-icon>Ping</button>
-            <button class="vx-btn sm" :disabled="!online" @click="cmd('hazard')"><v-icon icon="mdi-alert" size="16"></v-icon>Hazard alert</button>
+            <button class="vx-btn sm" :disabled="!canSend" @click="cmd('ping')"><v-icon icon="mdi-timer-outline" size="16"></v-icon>Ping</button>
+            <button class="vx-btn sm" :disabled="!canSend" @click="cmd('hazard')"><v-icon icon="mdi-alert" size="16"></v-icon>Hazard alert</button>
             <button class="vx-btn sm" @click="go('/controls')"><v-icon icon="mdi-tune-variant" size="16"></v-icon>All controls</button>
           </div>
           <div v-if="sent" class="vx-faint" style="font-size:12px;margin-top:6px">{{ sent }}</div>
@@ -206,9 +206,9 @@ export default {
     },
     kpiVehicles () {
       if (this.isOwner) return [{ id: this.me.obuId, key: this.me.obuId, v: this.ownVs[0] || null }]
-      const ids = [1, 2]
-      for (const v of this.vs) if (!ids.includes(v.id)) ids.push(v.id)
-      return ids.slice(0, 2).map((id) => ({ id, key: id, v: this.vs.find((x) => x.id === id) || null }))
+      // only vehicles that are reporting (live: OBUs heard now); none -> one empty card
+      if (!this.vs.length) return [{ id: 0, key: 'none', v: null }]
+      return this.vs.slice(0, 2).map((v) => ({ id: v.id, key: v.id, v }))
     },
     linkQ () { return this.m ? this.m.linkQuality : { cls: 'unk', text: 'Unknown' } },
     linkColor () { return { ok: 'var(--ok)', warn: 'var(--warn)', crit: 'var(--crit)' }[this.linkQ.cls] || 'var(--unk)' },
@@ -235,7 +235,7 @@ export default {
   methods: {
     imuCls (v) { return v.isGateway && this.gw ? (this.gw.imuOk ? 's-ok' : 's-crit') : 's-unk' },
     radioCls (v) { return v.isGateway ? (this.gw && this.gw.radioOk ? 's-ok' : 's-crit') : (v.online ? 's-ok' : 's-crit') },
-    cmd (name) { this.send({ topic: 'ui_cmd', payload: { name, target: 0 } }); this.sent = name === 'ping' ? 'Ping sent. Latency updates when the reply arrives.' : 'Hazard alert sent to all vehicles.' }
+    cmd (name) { if (!this.canSend) return; this.send({ topic: 'ui_cmd', payload: { name, target: 0 } }); this.sent = name === 'ping' ? 'Ping sent. Latency updates when the reply arrives.' : 'Hazard alert sent to all vehicles.' }
   }
 }
 </script>

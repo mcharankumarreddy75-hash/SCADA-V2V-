@@ -14,7 +14,7 @@
       <div class="vx-card-h"><v-icon icon="mdi-bell-alert-outline"></v-icon>Active alarms
         <div class="vx-right">
           <div class="vx-seg"><button v-for="f in filters" :key="f" :class="{ on: filter === f }" @click="filter = f">{{ f }}</button></div>
-          <button class="vx-btn sm primary" :disabled="!unacked" @click="ackAll"><v-icon icon="mdi-check-all" size="16"></v-icon>Acknowledge all</button>
+          <button class="vx-btn sm primary" :disabled="!unacked || simOn" :title="simOn ? 'Turn simulation off to acknowledge real alarms' : ''" @click="ackAll"><v-icon icon="mdi-check-all" size="16"></v-icon>Acknowledge all</button>
         </div>
       </div>
       <div class="vx-card-b vx-scroll">
@@ -29,7 +29,7 @@
             <td><b>{{ a.title }}</b></td>
             <td class="vx-faint vx-num" style="font-size:12px">{{ a.lat || a.lon ? a.lat.toFixed(5) + ', ' + a.lon.toFixed(5) : '—' }}</td>
             <td><span :class="a.cleared ? 'vx-faint' : 't-crit'">{{ a.cleared ? 'Cleared' : 'Active' }}</span><span class="vx-faint">{{ a.acked ? ' · acknowledged' : '' }}</span></td>
-            <td style="text-align:right"><button v-if="!a.acked" class="vx-btn sm" @click="ack(a)"><v-icon icon="mdi-check" size="15"></v-icon>Acknowledge</button></td>
+            <td style="text-align:right"><button v-if="!a.acked" class="vx-btn sm" :disabled="simOn" @click="ack(a)"><v-icon icon="mdi-check" size="15"></v-icon>Acknowledge</button></td>
           </tr>
         </table>
       </div>
@@ -69,8 +69,9 @@ export default {
     }
   },
   methods: {
-    ack (a) { this.send({ topic: 'ack_one', payload: { ts: a.ts, key: a.key } }) },
-    ackAll () { this.send({ topic: 'ack_all', payload: true }) }
+    // simulated alarms are not in the flow: never acknowledge real ones from the simulation view
+    ack (a) { if (this.simOn) return; this.send({ topic: 'ack_one', payload: { ts: a.ts, key: a.key } }) },
+    ackAll () { if (this.simOn) return; this.send({ topic: 'ack_all', payload: true }) }
   }
 }
 </script>

@@ -23,10 +23,10 @@
               <div class="ctx-cmd-d">{{ c.d }}</div>
             </div>
             <template v-if="confirm === c.k">
-              <button class="vx-btn sm danger" @click="send1(c.k)">Confirm</button>
+              <button class="vx-btn sm danger" :disabled="!canSend" @click="send1(c.k)">Confirm</button>
               <button class="vx-btn sm" @click="confirm = ''">Cancel</button>
             </template>
-            <button v-else class="vx-btn" :disabled="!online" @click="c.confirm ? confirm = c.k : send1(c.k)">Send</button>
+            <button v-else class="vx-btn" :disabled="!canSend" @click="c.confirm ? confirm = c.k : send1(c.k)">Send</button>
           </div>
           <div class="ctx-cmd" style="--cc:#b48cf2">
             <div class="ctx-cmd-ic"><v-icon icon="mdi-car-speed-limiter" size="26"></v-icon></div>
@@ -35,7 +35,7 @@
               <div class="ctx-cmd-d">A vehicle faster than the limit gets a 3 s caution alert (beeps + yellow LED); a slower one beeps once.</div>
             </div>
             <input class="vx-input" type="number" min="5" max="200" v-model.number="speed" style="width:86px" aria-label="Speed limit in km/h"><span class="vx-muted">km/h</span>
-            <button class="vx-btn" :disabled="!online || !validSpeed" @click="send1('advisory')">Send</button>
+            <button class="vx-btn" :disabled="!canSend || !validSpeed" @click="send1('advisory')">Send</button>
           </div>
         </div>
       </div>
@@ -81,6 +81,7 @@ export default {
   methods: {
     send1 (name) {
       this.confirm = ''
+      if (!this.canSend) return   // link lost or simulation switched on after the Send/Confirm was armed
       const names = { hazard: 'Hazard alert', clearsos: 'Clear SOS', buzzer: 'Buzzer test', ping: 'Ping', advisory: 'Speed advisory ' + this.speed + ' km/h' }
       this.send({ topic: 'ui_cmd', payload: { name, target: this.target, speed: this.speed } })
       this.log.unshift({ ts: Date.now(), t: names[name], d: 'to ' + (this.target ? 'Vehicle ' + this.target : 'all vehicles') + ' · waiting for the gateway', ok: null })

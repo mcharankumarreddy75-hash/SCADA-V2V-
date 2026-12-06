@@ -21,7 +21,9 @@ module.exports = {
     // public/ = start page; /vendor/three/ = Three.js (Driver View 3D scene), served locally so the demo works offline
     httpStatic: [
         { path: path.join(__dirname, 'public'), root: '/' },
-        { path: path.join(__dirname, 'node_modules', 'three', 'build'), root: '/vendor/three/' }
+        { path: path.join(__dirname, 'node_modules', 'three', 'build'), root: '/vendor/three/' },
+        // /vendor/maplibre/ = MapLibre GL JS (Live Twin 3D map on real OpenStreetMap roads), served locally
+        { path: path.join(__dirname, 'node_modules', 'maplibre-gl', 'dist'), root: '/vendor/maplibre/' }
     ],
     // httpNodeAuth (as a function) runs in front of EVERY node route: dashboard, worldmap, http-in.
     // It serves /v2v/api/* and sends visitors without a login back to the landing page.

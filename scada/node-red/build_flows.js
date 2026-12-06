@@ -45,10 +45,16 @@ function func(key, code, outputs, col) {
 // ------------------------------------------------------------------ firmware constants (read-only display)
 // Safety and radio settings shown on the Settings / Communication pages come straight from config.h.
 const CONFIG_H = path.join(DIR, '..', '..', 'firmware', 'v2v_obu', 'config.h');
+// safety.h names a few detector timings with #ifndef defaults; config.h is read last so it wins, as in the firmware.
+const SAFETY_H = path.join(DIR, '..', '..', 'firmware', 'v2v_obu', 'safety.h');
 const FW = {};
-for (const mm of fs.readFileSync(CONFIG_H, 'utf8').matchAll(/^\s*#define\s+([A-Z0-9_]+)\s+(-?[0-9]+(?:\.[0-9]+)?)\b/gm)) FW[mm[1]] = Number(mm[2]);
+for (const file of [SAFETY_H, CONFIG_H]) {
+    for (const mm of fs.readFileSync(file, 'utf8').matchAll(/^\s*#define\s+([A-Z0-9_]+)\s+(-?[0-9]+(?:\.[0-9]+)?)\b/gm)) FW[mm[1]] = Number(mm[2]);
+}
 const FW_KEYS = ['RF_FREQ_MHZ', 'RF_BW_KHZ', 'RF_SF', 'BSM_PERIOD_MS', 'BSM_JITTER_MS', 'EVENT_COPIES', 'NEIGHBOR_TIMEOUT_MS',
-    'TTC_CAUTION_S', 'TTC_CRITICAL_S', 'HARD_BRAKE_MS2', 'HARD_BRAKE_TIME_MS', 'CRASH_G', 'ROLLOVER_DEG', 'ROLLOVER_TIME_MS', 'POTHOLE_G'];
+    'TTC_CAUTION_S', 'TTC_CRITICAL_S', 'HARD_BRAKE_MS2', 'HARD_BRAKE_TIME_MS', 'CRASH_G', 'ROLLOVER_DEG', 'ROLLOVER_TIME_MS', 'POTHOLE_G',
+    // used by the browser simulation (ui/shared.js) so its warnings follow the firmware rules
+    'HEADWAY_MIN_S', 'MIN_SPEED_FCW', 'WARN_HOLD_MS', 'FLAG_HOLD_MS', 'HARD_BRAKE_LOCKOUT_MS', 'HARD_BRAKE_MIN_SPEED_MS', 'GW_NUM_SLOTS'];
 const UI_CONFIG = {};
 for (const k of FW_KEYS) {
     if (!(k in FW)) throw new Error('config.h: ' + k + ' not found');
@@ -70,9 +76,9 @@ const theme = config('ui-theme', 'ui-theme', {
     sizes: { density: 'default', pagePadding: '20px', groupGap: '16px', groupBorderRadius: '16px', widgetGap: '16px' }
 });
 const PAGES = [
-    ['overview', 'Overview', 1], ['map', 'Live Map', 2], ['vehicles', 'Vehicles', 3], ['driver', 'Driver View', 4],
-    ['alarms', 'Alarms & Events', 5], ['communication', 'Communication', 6], ['history', 'History & Reports', 7],
-    ['controls', 'System Controls', 8], ['settings', 'Settings', 9], ['about', 'About', 10]
+    ['overview', 'Overview', 1], ['twin', 'Live Twin', 2], ['map', 'Live Map', 3], ['vehicles', 'Vehicles', 4], ['driver', 'Driver View', 5],
+    ['alarms', 'Alarms & Events', 6], ['communication', 'Communication', 7], ['history', 'History & Reports', 8],
+    ['controls', 'System Controls', 9], ['settings', 'Settings', 10], ['about', 'About', 11]
 ];
 const pages = {};
 PAGES.forEach(([k, name, order]) => {
@@ -86,7 +92,7 @@ const SFC_KEYS = ['name', 'data', 'computed', 'methods', 'watch', 'mounted', 'un
 const evalObj = (src, what) => {
     try { return new Function('V2V_SHARED', '"use strict"; return (' + src + ');')(null); } catch (e) { throw new Error(what + ': ' + e.message); }
 };
-const SHARED = evalObj(fs.readFileSync(path.join(DIR, 'ui', 'shared.js'), 'utf8'), 'ui/shared.js');
+const SHARED = evalObj(fs.readFileSync(path.join(DIR, 'ui', 'shared.js'), 'utf8').replace(/V2V_CONFIG/g, () => JSON.stringify(UI_CONFIG)), 'ui/shared.js');
 const isIdent = (k) => /^[A-Za-z_$][\w$]*$/.test(k);
 function fnExpr(f) {
     const s = f.toString();
@@ -150,7 +156,7 @@ const pageTpl = (k, file) => {
     }, 1, 5);
 };
 const tpl = {
-    overview: pageTpl('overview', 'overview.vue'), map: pageTpl('map', 'map.vue'), vehicles: pageTpl('vehicles', 'vehicles.vue'),
+    overview: pageTpl('overview', 'overview.vue'), twin: pageTpl('twin', 'twin.vue'), map: pageTpl('map', 'map.vue'), vehicles: pageTpl('vehicles', 'vehicles.vue'),
     driver: pageTpl('driver', 'driver.vue'), alarms: pageTpl('alarms', 'alarms.vue'), communication: pageTpl('communication', 'comms.vue'),
     history: pageTpl('history', 'history.vue'), controls: pageTpl('controls', 'controls.vue'), settings: pageTpl('settings', 'settings.vue'),
     about: pageTpl('about', 'about.vue')
@@ -343,7 +349,9 @@ const fnVM = func('View model', body(function () {
         id: g.gatewayId, fw: g.fw, uptime: g.uptime, radioOk: !!(g.status & 1), gpsOk: !!(g.status & 2), imuOk: !!(g.status & 4),
         simMode: simBit, neighbors: g.neighbors, rx: g.rx, tx: g.tx, crc: g.crcErr, rttMs: g.rttMs, acks: g.acks
     } : null;
-    const raw = data ? data.vehicles : [];
+    // Real time: only OBUs that are reporting now. Gateway offline -> no vehicles; a neighbour whose messages
+    // stopped (older than 2 s) is dropped too. Nothing is kept on screen from earlier data.
+    const raw = (data && online ? data.vehicles : []).filter((v) => v.slot === 0 || v.ageMs < 2000);
     const vehicles = raw.slice().sort((a, b) => a.id - b.id).map((v) => {
         const ev = [];
         if (v.crash) ev.push({ text: 'CRASH · SOS', sev: 'danger' });

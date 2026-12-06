@@ -108,7 +108,10 @@ before the outdoor demo, to check the software chain.
 
 ### 4.1 SCADA and simulator only (no boards): removed
 
-The SCADA now runs on live hardware only (decision 2026-12-04). Use §4.2 for an indoor demo.
+The Python simulator link was removed (decision 2026-12-04). Instead, the SCADA has a **browser simulation**
+(added 2026-12-06): open http://localhost:1880/dashboard/twin, click **Simulation window**, then pick a scenario (the simulation stays in that window; use **Live window** for the gateway data side by side). It shows
+simulated data only: say so to the panel. The SCADA must still be started (`start_scada.bat COMx`); the gateway can
+be unplugged. Use §4.2 to show the real radio.
 
 ### 4.2 Two boards in simulation mode (SIM_MODE)
 

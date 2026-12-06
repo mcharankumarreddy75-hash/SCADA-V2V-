@@ -339,7 +339,8 @@ real COM port, because only one program can use it.
 
 ### 8.3 Start the SCADA
 
-Node-RED starts on port 1880. **Live hardware only:** the source is always the real gateway (OBU #2 on USB, Modbus RTU).
+Node-RED starts on port 1880. The source is the real gateway (OBU #2 on USB, Modbus RTU). For a demo without hardware,
+open the Live Twin page and click **Simulation window** (browser-only, per window, vehicles on a real road loop; see `scada/README.md`, "Browser simulation").
 Replace COM5 with your port (find it with `serial_log.py --list`):
 ```bat
 scada\start_scada.bat COM5
@@ -376,6 +377,7 @@ Pages, once the banner says the server is running (the first start takes about 2
 | URL | Content |
 |---|---|
 | http://localhost:1880/dashboard/overview | Overview: KPI cards, live map with V2V link, vehicle details, events, road safety, comms, system status |
+| http://localhost:1880/dashboard/twin | Live Twin: digital twin of the V2V link; Live gateway / Simulation switch (operator and owner views) |
 | http://localhost:1880/dashboard/map | Live map: vehicle markers with heading, V2V link + distance, red SOS, yellow hazards |
 | http://localhost:1880/dashboard/vehicles | Per-vehicle speed gauge 0–60 km/h, heading, acceleration chart (60 s), roll/pitch, battery, sats/HDOP, RSSI/SNR, PDR, age |
 | http://localhost:1880/dashboard/driver | Driver View (demo of an in-car display) |

@@ -10,13 +10,13 @@
 // This is a VIEW filter in the browser: the dashboard socket still delivers the full model.
 {
   data () {
-    return { mRaw: null, hRaw: null, me: window.$v2vMeVal || null, mAt: 0, now: Date.now(), mapErr: '', mapLayer: localStorage.getItem('v2v-maplayer') || 'Satellite', selId: null, plateShown: {} }
+    return { mRaw: null, hRaw: null, me: window.$v2vMeVal || null, mAt: 0, now: Date.now(), mapErr: '', mapLayer: localStorage.getItem('v2v-maplayer') || 'Satellite', selId: null, plateShown: {}, simOn: (() => { const q = new URLSearchParams(location.search).get('sim'); if (q === '1' || q === '0') sessionStorage.setItem('v2v-sim', q); return sessionStorage.getItem('v2v-sim') === '1' })(), simScenario: sessionStorage.getItem('v2v-sim-scn') || 'closing' }
   },
   watch: {
     msg: {
       immediate: true,
       handler (x) {
-        if (!x || !x.payload) return
+        if (!x || !x.payload || this.simOn) return   // simulation on: live frames are ignored (never mixed)
         if (x.topic === 'v2v/model') { this.mRaw = x.payload; this.mAt = Date.now() }
         else if (x.topic === 'v2v/hist') this.hRaw = x.payload
         if (this.onMsg) this.onMsg(x)
@@ -26,8 +26,19 @@
   mounted () {
     this.$_tick = setInterval(() => { this.now = Date.now() }, 1000)
     if (!this.me) this.loadMe().then((me) => { this.me = me })
+    this.$_simEv = () => {
+      // per window: simulation and live data run side by side in separate browser windows
+      const on = sessionStorage.getItem('v2v-sim') === '1'
+      this.simScenario = sessionStorage.getItem('v2v-sim-scn') || 'closing'
+      if (on !== this.simOn) { this.simOn = on; this.mRaw = null; this.hRaw = null; this.mAt = 0 }
+      this.simSync()
+    }
+    window.addEventListener('v2v-sim', this.$_simEv)
+    this.simSync()
   },
   unmounted () {
+    window.removeEventListener('v2v-sim', this.$_simEv)
+    if (this.$_simUnsub) { this.$_simUnsub(); this.$_simUnsub = null }
     clearInterval(this.$_tick)
     if (this.$_ro) { this.$_ro.disconnect(); this.$_ro = null }
     if (this.$_lf && this.$_lf.map) { this.$_lf.map.remove(); this.$_lf = null }
@@ -38,8 +49,10 @@
     online () { return this.streamOk && this.m.conn.online },
     vs () { return this.m ? this.m.vehicles : [] },
     // the profile decides the view; nothing is shown until it is known (no flash of other vehicles' data)
-    m () { return this.me ? this.viewModel(this.mRaw) : null },
+    m () { return this.me ? this.viewModel(this.steadyHeadings(this.mRaw)) : null },
     h () { return this.me ? this.viewHist(this.hRaw) : null },
+    // commands go to the real gateway, so they are blocked while the browser simulation is on
+    canSend () { return this.online && !this.simOn },
     isOwner () { return !!(this.me && this.me.role === 'owner') },
     ownVs () { return this.vs.filter((v) => !v.anon) }
   },
@@ -56,6 +69,24 @@
         })
         .catch(() => window.$v2vMeVal || { role: 'operator', plates: {} })   // server unreachable: keep the page usable
       return window.$v2vMe
+    },
+    // GPS course over ground is noise when a vehicle is (almost) standing still: below HEADING_HOLD_KMH the last
+    // good heading is kept, so cars do not spin on the map while they wait. Display rule only; the data is unchanged
+    // elsewhere (alarms, historian). Per browser tab (window.$v2vHd).
+    steadyHeadings (p) {
+      if (!p || !p.vehicles) return p
+      const HEADING_HOLD_KMH = 5
+      const store = window.$v2vHd || (window.$v2vHd = {})
+      const DIRS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west']
+      const vehicles = p.vehicles.map((v) => {
+        const key = (p.source && p.source.kind) + ':' + v.id
+        if (v.heading === null || v.heading === undefined) return v
+        const slow = v.speed !== null && v.speed !== undefined && v.speed < HEADING_HOLD_KMH
+        if (slow && store[key] !== undefined) return store[key] === v.heading ? v : Object.assign({}, v, { heading: store[key], dir: DIRS[Math.round(store[key] / 45) % 8] })
+        store[key] = v.heading
+        return v
+      })
+      return Object.assign({}, p, { vehicles })
     },
     viewModel (p) {
       const me = this.me
@@ -150,6 +181,336 @@
       let lo = Math.min(...vals); let hi = Math.max(...vals)
       const p = (hi - lo) * padFrac || 1
       return [lo - p, hi + p]
+    },
+
+
+    // ---------------- Browser simulation (SIM). One engine per browser tab (window.$v2vSim); every page
+    // component subscribes to it, so shell and page always show the same simulated world. It produces
+    // the same model/hist shapes as the "View model" flow function. Nothing is sent to the gateway
+    // and nothing is written to the historian.
+    setSim (on, scn) {
+      if (scn) sessionStorage.setItem('v2v-sim-scn', scn)
+      sessionStorage.setItem('v2v-sim', on ? '1' : '0')
+      window.dispatchEvent(new Event('v2v-sim'))
+    },
+    // Open a second window with live data or with the simulation (each window keeps its own mode).
+    openWindow (sim) { window.open('/dashboard/twin?sim=' + (sim ? '1' : '0'), sim ? 'v2v-sim-window' : 'v2v-live-window', 'popup,width=1600,height=960') },
+    simSync () {
+      if (this.simOn && !this.$_simUnsub) {
+        const E = this.simEngine()
+        E.scenario(this.simScenario)
+        this.$_simUnsub = E.subscribe((snap) => {
+          this.mRaw = snap.model; this.mAt = Date.now()
+          if (snap.hist !== this.hRaw) this.hRaw = snap.hist
+        })
+      } else if (!this.simOn && this.$_simUnsub) { this.$_simUnsub(); this.$_simUnsub = null }
+      else if (this.simOn && window.$v2vSim) window.$v2vSim.scenario(this.simScenario)
+    },
+    simEngine () {
+      if (window.$v2vSim) return window.$v2vSim
+      const C = V2V_CONFIG
+      const T = 40                                  // seconds per scenario cycle
+      // Demo route: a closed 6.0 km loop on real roads in Hyderabad (Main Road, Hyderabad-Janagam Highway,
+      // Kachiguda Station Road, Barkatpura Road, Basant Talkies Road, Sultan Bazar Road), from OpenStreetMap via the
+      // OSRM router (ODbL), chosen with no U-turn and no out-and-back section, so the vehicles never spin on the spot.
+      // The vehicles follow it, so on the map they always drive on the road. [lat, lon] points.
+      const ROUTE = [[17.384885,78.486691],[17.384871,78.486872],[17.384865,78.487052],[17.384866,78.48719],[17.38487,78.487315],[17.384872,78.487379],[17.38487,78.487497],[17.384871,78.487639],[17.384872,78.487731],[17.384863,78.48814],[17.38475,78.48884],[17.384689,78.489207],[17.384609,78.489618],[17.384574,78.489797],[17.384444,78.490433],[17.384409,78.490519],[17.384371,78.49058],[17.384323,78.490629],[17.384254,78.490655],[17.383779,78.490824],[17.383647,78.490877],[17.383042,78.491124],[17.382327,78.491349],[17.381639,78.491576],[17.381563,78.491604],[17.381422,78.491642],[17.381159,78.491675],[17.381113,78.491702],[17.381065,78.49176],[17.38104,78.491831],[17.38104,78.491906],[17.381088,78.492058],[17.381183,78.492331],[17.381273,78.4925],[17.38136,78.492641],[17.381406,78.492704],[17.381458,78.492774],[17.381565,78.492898],[17.381767,78.493065],[17.381792,78.49308],[17.381956,78.493187],[17.38198,78.493203],[17.38213,78.493248],[17.382202,78.493269],[17.382201,78.493379],[17.382226,78.493571],[17.382345,78.493993],[17.3825,78.494451],[17.382487,78.494527],[17.38266,78.494923],[17.382806,78.495271],[17.382875,78.495434],[17.38302,78.495765],[17.383087,78.495916],[17.383353,78.496352],[17.383609,78.496682],[17.383771,78.496911],[17.383954,78.497159],[17.38417,78.497418],[17.384295,78.497565],[17.384645,78.497996],[17.384749,78.498123],[17.384901,78.4983],[17.384976,78.498403],[17.385656,78.49929],[17.385828,78.499569],[17.385911,78.499704],[17.386011,78.499867],[17.386225,78.5002],[17.386696,78.500932],[17.386844,78.501162],[17.387018,78.501066],[17.387087,78.50104],[17.387193,78.50099],[17.387235,78.50098],[17.38735,78.500937],[17.387502,78.500799],[17.38776,78.500453],[17.387955,78.500166],[17.387389,78.499659],[17.387687,78.499243],[17.387579,78.499147],[17.38717,78.498776],[17.386544,78.498184],[17.38626,78.497948],[17.386196,78.497854],[17.386188,78.497722],[17.386214,78.497612],[17.386283,78.497524],[17.386378,78.497435],[17.386557,78.49727],[17.386717,78.497073],[17.386788,78.497009],[17.386834,78.496998],[17.386875,78.49701],[17.387697,78.497726],[17.387867,78.497829],[17.388595,78.498444],[17.388709,78.498312],[17.38884,78.498205],[17.388993,78.498171],[17.389152,78.498166],[17.389249,78.498171],[17.38932,78.498166],[17.389358,78.498134],[17.389332,78.498],[17.389316,78.4979],[17.389313,78.497811],[17.389318,78.4977],[17.389343,78.497522],[17.389389,78.497277],[17.38941,78.497201],[17.389455,78.49701],[17.389489,78.496867],[17.389576,78.496354],[17.389598,78.496224],[17.389609,78.496163],[17.389618,78.496096],[17.389628,78.496029],[17.389694,78.49605],[17.390213,78.496216],[17.390252,78.496228],[17.390473,78.496293],[17.390745,78.496378],[17.3908,78.496395],[17.391275,78.496543],[17.391868,78.496728],[17.392188,78.496843],[17.392397,78.496777],[17.392463,78.496715],[17.392544,78.496679],[17.392632,78.496672],[17.392717,78.496695],[17.392791,78.496746],[17.392845,78.49682],[17.393202,78.496361],[17.393468,78.496008],[17.393706,78.495671],[17.39425,78.494976],[17.394342,78.494847],[17.394496,78.494632],[17.394597,78.49449],[17.395016,78.493906],[17.395092,78.493576],[17.394404,78.493557],[17.393699,78.493542],[17.393499,78.493537],[17.393192,78.49353],[17.39301,78.493086],[17.392949,78.493012],[17.392609,78.492581],[17.392432,78.492184],[17.392203,78.491785],[17.392075,78.491571],[17.392029,78.4915],[17.391978,78.491423],[17.391952,78.491327],[17.391816,78.490833],[17.39181,78.490712],[17.391796,78.490424],[17.391798,78.490136],[17.391695,78.489906],[17.391349,78.489214],[17.391282,78.489197],[17.391106,78.489155],[17.390838,78.489069],[17.390829,78.489086],[17.390817,78.489099],[17.390801,78.489109],[17.390782,78.489114],[17.390762,78.489113],[17.390743,78.489105],[17.390727,78.489093],[17.390716,78.489076],[17.390709,78.489054],[17.390709,78.489032],[17.390716,78.48901],[17.390213,78.488777],[17.390119,78.488733],[17.389989,78.488668],[17.389566,78.48836],[17.389493,78.488305],[17.389347,78.488198],[17.38926,78.488128],[17.38893,78.487894],[17.388597,78.487652],[17.388552,78.487615],[17.388211,78.487298],[17.387911,78.487019],[17.387196,78.486351],[17.387026,78.4862],[17.386722,78.486368],[17.386183,78.486576],[17.385952,78.48668],[17.385928,78.48669],[17.385752,78.486794],[17.385516,78.486982],[17.385431,78.486361],[17.385469,78.48634],[17.385471,78.486194],[17.386153,78.486105],[17.386045,78.485513],[17.385906,78.485564],[17.385756,78.485616],[17.38565,78.485651],[17.385296,78.485718],[17.385236,78.485758],[17.385194,78.485825],[17.385195,78.485936],[17.384939,78.485962]]
+      const RC = [0]
+      const MPDLAT = 111320
+      const segM = (a, b) => Math.hypot((b[0] - a[0]) * MPDLAT, (b[1] - a[1]) * MPDLAT * Math.cos(a[0] * Math.PI / 180))
+      for (let k = 0; k < ROUTE.length; k++) RC.push(RC[k] + segM(ROUTE[k], ROUTE[(k + 1) % ROUTE.length]))
+      const ROAD_M = RC[ROUTE.length]               // loop length; the vehicles go round and round
+      const bearing = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360
+      // position and heading at s metres along the loop. Heading = direction of the road over +-18 m, so a vehicle
+      // turns through a junction over about 36 m instead of snapping at the corner point.
+      const routeAt = (s) => {
+        const at = (x) => {
+          x = ((x % ROAD_M) + ROAD_M) % ROAD_M
+          let lo = 0; let hi = ROUTE.length - 1
+          while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (RC[mid] <= x) lo = mid; else hi = mid - 1 }
+          const a = ROUTE[lo]; const b = ROUTE[(lo + 1) % ROUTE.length]; const u = (x - RC[lo]) / (RC[lo + 1] - RC[lo] || 1)
+          return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+        }
+        const p = at(s)
+        return { lat: p[0], lon: p[1], heading: Math.round(bearing(at(s - 18), at(s + 18))) % 360 }
+      }
+      // Speed keyframes [time s, km/h] for Vehicle 1 (gateway, behind) and Vehicle 2 (ahead). Every curve ends
+      // where it starts, so the 40 s cycle repeats without a jump. The gap is the exact integral of the speed
+      // difference, so positions, speeds, accelerations, TTC and the warnings derived from them always agree.
+      // gap: metres at t = 0; crash: [from, to) s of Vehicle 2's SOS; hazard: s when Vehicle 1 hits a pothole.
+      const SC = {
+        normal: { gap: 62, s1: [[0, 46], [20, 52], [40, 46]], s2: [[0, 46], [8, 50], [20, 47.82], [30, 52], [40, 46]] },
+        closing: { gap: 70, s1: [[0, 58], [16.8, 58], [18.6, 30], [26, 30], [34, 58], [40, 58]], s2: [[0, 58], [5, 58], [9, 36], [27, 36], [30, 70.25], [38, 70.25], [40, 58]] },
+        brake: { gap: 58, s1: [[0, 50], [40, 50]], s2: [[0, 50], [8, 50], [9.7, 20], [10.7, 20], [16, 50], [19, 58.82], [31, 58.82], [36, 50], [40, 50]] },
+        hazard: { gap: 60, hazard: 13, s1: [[0, 44], [13, 44], [15, 28], [18, 28], [22, 44], [40, 44]], s2: [[0, 44], [24, 44], [27, 35.27], [35, 35.27], [38, 44], [40, 44]] },
+        crash: { gap: 40, crash: [12.25, 30], s1: [[0, 50], [12.9, 50], [15.8, 0], [31, 0], [39, 50], [40, 50]], s2: [[0, 50], [12, 50], [12.5, 0], [30, 0], [37, 56], [40, 50]] }
+      }
+      // Monotone cubic through the keyframes (Fritsch-Butland tangents, periodic ends: no overshoot, no
+      // speed or acceleration jumps). Returns value v, derivative d (per s) and the exact integral i from 0.
+      const curve = (pts) => {
+        const n = pts.length - 1
+        const t = pts.map((p) => p[0]); const y = pts.map((p) => p[1])
+        const h = []; const d = []
+        for (let k = 0; k < n; k++) { h[k] = t[k + 1] - t[k]; d[k] = (y[k + 1] - y[k]) / h[k] }
+        const fb = (h0, h1, d0, d1) => (d0 * d1 <= 0 ? 0 : 3 * (h0 + h1) / ((2 * h1 + h0) / d0 + (h1 + 2 * h0) / d1))
+        const m = []
+        for (let k = 1; k < n; k++) m[k] = fb(h[k - 1], h[k], d[k - 1], d[k])
+        m[0] = m[n] = fb(h[n - 1], h[0], d[n - 1], d[0])
+        const cum = [0]
+        for (let k = 0; k < n; k++) cum[k + 1] = cum[k] + h[k] * (y[k] + y[k + 1]) / 2 + h[k] * h[k] * (m[k] - m[k + 1]) / 12
+        return (x) => {
+          x = Math.max(t[0], Math.min(t[n], x))
+          let k = 0
+          while (k < n - 1 && x > t[k + 1]) k++
+          const hh = h[k]; const u = (x - t[k]) / hh; const u2 = u * u; const u3 = u2 * u; const u4 = u3 * u
+          const y0 = y[k]; const y1 = y[k + 1]; const m0 = m[k] * hh; const m1 = m[k + 1] * hh
+          return {
+            v: (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * y1 + (u3 - u2) * m1,
+            d: ((6 * u2 - 6 * u) * y0 + (3 * u2 - 4 * u + 1) * m0 + (6 * u - 6 * u2) * y1 + (3 * u2 - 2 * u) * m1) / hh,
+            i: cum[k] + hh * ((u4 / 2 - u3 + u) * y0 + (u4 / 4 - 2 * u3 / 3 + u2 / 2) * m0 + (u3 - u4 / 2) * y1 + (u4 / 4 - u3 / 3) * m1)
+          }
+        }
+      }
+      // Extra OBU vehicles, so the simulation shows a small convoy: Vehicle 4 (behind Vehicle 1) -> Vehicle 1 (gateway)
+      // -> Vehicle 2 -> Vehicle 3. The gateway's register map has GW_NUM_SLOTS slots (own vehicle + neighbours), so the
+      // simulation never shows more vehicles than a real gateway can report.
+      const NV = Math.max(2, Math.min(4, C.GW_NUM_SLOTS))
+      const V3_MIN_GAP_M = 40; const V3_WOBBLE = 3          // m, km/h
+      const V4_GAP_M = 38; const V4_TAU_S = 4; const V4_WOBBLE = 3; const V4_WOBBLE_S = 13
+      const v3speed = (sc, c) => sc.m2 + V3_WOBBLE * Math.sin(2 * Math.PI * c / T)
+      const v3int = (sc, c) => sc.m2 * c + V3_WOBBLE * T / (2 * Math.PI) * (1 - Math.cos(2 * Math.PI * c / T))
+      for (const k of Object.keys(SC)) {
+        const sc = SC[k]
+        sc.c1 = curve(sc.s1); sc.c2 = curve(sc.s2)
+        // keyframes are tuned so the gap returns to its start value after a cycle; any rest (a few cm) is spread evenly
+        sc.drift = (sc.c2(T).i - sc.c1(T).i) / 3.6 / T
+        // Vehicle 3 (ahead of Vehicle 2) cruises at Vehicle 2's mean speed with a gentle wobble and does not react to
+        // the vehicles behind it. Its start gap is chosen so it never comes closer than V3_MIN_GAP_M to Vehicle 2,
+        // and the gap repeats every cycle.
+        sc.m2 = (sc.c2(T).i - 3.6 * sc.drift * T) / T
+        let lo = Infinity
+        for (let c = 0; c <= T; c += 0.1) lo = Math.min(lo, (v3int(sc, c) - (sc.c2(c).i - 3.6 * sc.drift * c)) / 3.6)
+        sc.d3 = V3_MIN_GAP_M - lo
+      }
+      const DIRS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west']
+      const r1 = (x) => Math.round(x * 10) / 10
+      const rnd = (n) => (Math.random() - 0.5) * 2 * n
+      const bsmHz = 1000 / C.BSM_PERIOD_MS
+      const TITLE = { 'Crash / SOS': 'Crash detected · SOS sent', 'Collision risk': 'Forward collision warning (critical)', 'Hard braking': 'Emergency braking alert', 'Road hazard': 'Road hazard reported' }
+      const E = { subs: [], timer: null, last: 0, name: 'closing', t: 0, x1: 0, tx: 1200, rx: 1180, acks: 0, up: 3600, H: null, hist: null, hLast: 0, alarms: [], events: [], hz: [], hzN: 0, hzOn: false, fcw: null, hb: null, st: null, snap: null }
+      const reset = () => {
+        E.t = 0; E.x1 = 0; E.g4 = V4_GAP_M; E.s4 = null; E.alarms = []; E.events = []; E.hz = []; E.hzN = 0; E.hzOn = false; E.hLast = 0; E.snap = null
+        E.fcw = { level: 0, pend: null, since: 0 }
+        E.fcwN = { 2: { level: 0, pend: null, since: 0 }, 4: { level: 0, pend: null, since: 0 } }
+        E.hb = {}; const hv = {}
+        for (let id = 1; id <= NV; id++) { E.hb[id] = { on: false, since: 0, fired: null }; hv[id] = { spd: [], acc: [] } }
+        E.H = { t: [], txr: [], rxr: [], pdr: [], rssi: [], snr: [], dist: [], v: hv }
+        E.hist = null
+      }
+      // firmware safety.cpp fcw_hyst_update: a higher level applies at once, a lower one only after WARN_HOLD_MS
+      const hyst = (hs, raw, t) => {
+        if (raw >= hs.level) { hs.level = raw; hs.pend = null; return raw }
+        if (hs.pend === null) { hs.pend = raw; hs.since = t } else if (raw > hs.pend) hs.pend = raw
+        if ((t - hs.since) * 1000 >= C.WARN_HOLD_MS) { hs.level = hs.pend; hs.pend = null }
+        return hs.level
+      }
+      // firmware brake_update + brake_flag_active: decel below HARD_BRAKE_MS2 for HARD_BRAKE_TIME_MS fires, flag held FLAG_HOLD_MS
+      const brakeDet = (bd, acc, ms, t) => {
+        if (!(acc < C.HARD_BRAKE_MS2 && ms > C.HARD_BRAKE_MIN_SPEED_MS)) bd.on = false
+        else if (!bd.on) { bd.on = true; bd.since = t }
+        else if ((t - bd.since) * 1000 >= C.HARD_BRAKE_TIME_MS && !(bd.fired !== null && (t - bd.fired) * 1000 < C.HARD_BRAKE_LOCKOUT_MS)) bd.fired = t
+        return bd.fired !== null && (t - bd.fired) * 1000 < C.FLAG_HOLD_MS
+      }
+      const step = (dt) => {
+        const sc = SC[E.name]
+        E.t += dt; E.up += dt
+        const t = E.t; const c = t % T
+        const p1 = sc.c1(c); const p2 = sc.c2(c)
+        const gap = sc.gap + (p2.i - p1.i) / 3.6 - sc.drift * c
+        const s1 = Math.max(0, p1.v); const s2 = Math.max(0, p2.v - 3.6 * sc.drift)
+        const acc1 = p1.d / 3.6; const acc2 = p2.d / 3.6
+        // forward collision warning on Vehicle 1 (behind), as safety.cpp fcw_evaluate; Vehicles 2 and 4 use the same rules below
+        const fcwOn = s1 / 3.6 >= C.MIN_SPEED_FCW
+        const vc = (s1 - s2) / 3.6
+        const ttc = fcwOn && vc > 0.1 ? r1(gap / vc) : null      // the reported (rounded) TTC decides, so screen values agree
+        const headway = fcwOn ? gap / (s1 / 3.6) : Infinity
+        const raw = !fcwOn ? 0 : (ttc !== null && ttc <= C.TTC_CRITICAL_S ? 2 : ((ttc !== null && ttc <= C.TTC_CAUTION_S) || headway < C.HEADWAY_MIN_S ? 1 : 0))
+        const warn = hyst(E.fcw, raw, t)
+        const crashing = !!sc.crash && c >= sc.crash[0] && c < sc.crash[1]
+        const hb1 = brakeDet(E.hb[1], acc1, s1 / 3.6, t)
+        const hb2 = brakeDet(E.hb[2], acc2, s2 / 3.6, t)
+        const hazard = sc.hazard !== undefined && c >= sc.hazard && c < sc.hazard + C.FLAG_HOLD_MS / 1000
+        // the same forward collision rules for every vehicle that has another one ahead of it
+        const fcwRaw = (sb, sa, g) => {
+          if (sb / 3.6 < C.MIN_SPEED_FCW) return { raw: 0, ttc: null }
+          const v = (sb - sa) / 3.6; const tt = v > 0.1 ? r1(g / v) : null
+          return { ttc: tt, raw: tt !== null && tt <= C.TTC_CRITICAL_S ? 2 : ((tt !== null && tt <= C.TTC_CAUTION_S) || g / (sb / 3.6) < C.HEADWAY_MIN_S ? 1 : 0) }
+        }
+        // Vehicle 3: free cruise ahead of Vehicle 2 (see v3speed)
+        const s3 = Math.max(0, v3speed(sc, c))
+        const acc3 = V3_WOBBLE * 2 * Math.PI / T * Math.cos(2 * Math.PI * c / T) / 3.6
+        const g3 = sc.d3 + (v3int(sc, c) - (p2.i - 3.6 * sc.drift * c)) / 3.6
+        const f2 = fcwRaw(s2, s3, g3)
+        const warn2 = hyst(E.fcwN[2], f2.raw, t)
+        // Vehicle 4: follows Vehicle 1, steering its speed to keep about V4_GAP_M (slows and stops when Vehicle 1 does)
+        const s4 = NV >= 4 ? Math.max(0, s1 + 3.6 * (E.g4 - V4_GAP_M) / V4_TAU_S + V4_WOBBLE * Math.sin(2 * Math.PI * t / V4_WOBBLE_S)) : 0
+        const acc4 = E.s4 === null ? 0 : (s4 - E.s4) / 3.6 / dt
+        E.s4 = s4
+        E.g4 += (s1 - s4) / 3.6 * dt
+        const f4 = fcwRaw(s4, s1, E.g4)
+        const warn4 = hyst(E.fcwN[4], f4.raw, t)
+        const hb3 = NV >= 3 && brakeDet(E.hb[3], acc3, s3 / 3.6, t)
+        const hb4 = NV >= 4 && brakeDet(E.hb[4], acc4, s4 / 3.6, t)
+        E.x1 += s1 / 3.6 * dt
+        if (E.x1 >= ROAD_M) E.x1 -= ROAD_M
+        // hazard report = rising edge of the flag; reports within 10 m merge (as the Map feed function)
+        if (hazard && !E.hzOn) {
+          const here = routeAt(E.x1)
+          let hz = E.hz.find((x) => segM([x.lat, x.lon], [here.lat, here.lon]) <= 10)
+          if (!hz) { E.hzN += 1; hz = { name: 'HAZ-' + E.hzN, lat: here.lat, lon: here.lon, count: 0 }; E.hz.push(hz); if (E.hz.length > 8) E.hz.shift() }
+          hz.count += 1
+        }
+        E.hzOn = hazard
+        const pdr = Math.max(0, Math.min(100, 99 - (gap > 55 ? (gap - 55) * 0.12 : 0) + rnd(0.8) - (crashing ? 25 : 0)))
+        const rssi = Math.round(-44 - 21 * Math.log10(Math.max(2, gap)) + rnd(1.5))
+        const snr = r1(11 - Math.log10(Math.max(2, gap)) * 3 + rnd(0.6))
+        E.tx += bsmHz * dt; E.rx += bsmHz * dt * pdr / 100; E.acks += 0.05 * dt
+        E.st = { gap, s1, s2, acc1, acc2, ttc, warn, crashing, hb1, hb2, hazard, pdr, rssi, snr, s3, acc3, g3, warn2, hb3, s4, acc4, g4: E.g4, warn4, hb4, sp: { 1: s1, 2: s2, 3: s3, 4: s4 }, ac: { 1: acc1, 2: acc2, 3: acc3, 4: acc4 } }
+      }
+      const build = (now) => {
+        const st = E.st
+        // radio figures of a neighbour at d metres (same model as Vehicle 2's)
+        const radio = (d) => ({
+          pdr: Math.max(0, Math.min(100, 99 - (d > 55 ? (d - 55) * 0.12 : 0) + rnd(0.8))),
+          rssi: Math.round(-44 - 21 * Math.log10(Math.max(2, d)) + rnd(1.5)), snr: r1(11 - Math.log10(Math.max(2, d)) * 3 + rnd(0.6))
+        })
+        const mk = (id, slot, x, spd, acc, f, nbr) => {
+          const ev = []
+          if (f.crash) ev.push({ text: 'CRASH · SOS', sev: 'danger' })
+          if (f.warn === 2) ev.push({ text: 'COLLISION RISK: CRITICAL', sev: 'danger' })
+          if (f.warn === 1) ev.push({ text: 'COLLISION RISK: CAUTION', sev: 'warn' })
+          if (f.hardBrake) ev.push({ text: 'HARD BRAKING', sev: 'warn' })
+          if (f.hazard) ev.push({ text: 'ROAD HAZARD', sev: 'warn' })
+          const nb = slot !== 0
+          const at = routeAt(x)
+          return {
+            id, slot, isGateway: !nb, online: true, lat: Math.round(at.lat * 1e6) / 1e6, lon: Math.round(at.lon * 1e6) / 1e6, speed: r1(spd), heading: at.heading, dir: DIRS[Math.round(at.heading / 45) % 8],
+            accel: r1(acc + rnd(0.08)), roll: r1(rnd(1.5)), pitch: r1(rnd(1)), gpsValid: true, sats: 9 + (id % 3), hdop: r1(0.9 + id * 0.1),
+            battery: [84, 76, 68, 91][(id - 1) % 4], lowBattery: false, rssi: nb ? nbr.rssi : null, snr: nb ? nbr.snr : null, pdr: nb ? r1(nbr.pdr) : null,
+            ageMs: nb ? Math.round(Math.random() * (C.BSM_PERIOD_MS + C.BSM_JITTER_MS)) : 0,
+            distance: nb ? r1(nbr.d) : null, ttc: nb ? nbr.ttc : null, warn: f.warn, hardBrake: !!f.hardBrake,
+            crash: !!f.crash, rollover: false, hazard: !!f.hazard, events: ev
+          }
+        }
+        const v1 = mk(1, 0, E.x1, st.s1, st.acc1, { warn: st.warn, hardBrake: st.hb1, hazard: st.hazard })
+        const v2 = mk(2, 1, E.x1 + st.gap, st.s2, st.acc2, { warn: st.warn2, hardBrake: st.hb2, crash: st.crashing }, { d: st.gap, ttc: st.ttc, pdr: st.pdr, rssi: st.rssi, snr: st.snr })
+        const vehicles = [v1, v2]
+        // the gateway reports distance for every neighbour; TTC only for the vehicle it follows (Vehicle 2)
+        if (NV >= 3) vehicles.push(mk(3, 2, E.x1 + st.gap + st.g3, st.s3, st.acc3, { warn: 0, hardBrake: st.hb3 }, Object.assign(radio(st.gap + st.g3), { d: st.gap + st.g3, ttc: null })))
+        if (NV >= 4) vehicles.push(mk(4, 3, E.x1 - st.g4, st.s4, st.acc4, { warn: st.warn4, hardBrake: st.hb4 }, Object.assign(radio(st.g4), { d: st.g4, ttc: null })))
+        const rtt = Math.round(22 + Math.random() * 10)
+        const link = { a: 1, b: 2, distance: v2.distance, ttc: v2.ttc, warn: Math.max(v1.warn, v2.warn), rssi: v2.rssi, snr: v2.snr, pdr: v2.pdr, ageMs: v2.ageMs, latency: rtt / 2 }
+        // same rules as the View model function
+        const linkQuality = link.ageMs > 2000 ? { cls: 'crit', text: 'Lost' } : (link.pdr >= 90 && link.ageMs < 1000 ? { cls: 'ok', text: 'Healthy' } : (link.pdr >= 70 ? { cls: 'warn', text: 'Degraded' } : { cls: 'crit', text: 'Poor' }))
+        // alarms and events: rising edge -> alarm + event, falling edge -> "cleared" event (as the Alarm logic
+        // function). Simulated alarms cannot be acknowledged, so a cleared one leaves the list at once.
+        for (const v of vehicles) {
+          const conds = [['Crash / SOS', 'CRITICAL', v.crash], ['Collision risk', 'HIGH', v.warn === 2], ['Hard braking', 'MEDIUM', v.hardBrake], ['Road hazard', 'MEDIUM', v.hazard]]
+          for (const [type, sev, on] of conds) {
+            const key = v.id + ':' + type
+            const idx = E.alarms.findIndex((a) => a.key === key)
+            const who = 'Vehicle ' + v.id
+            if (on && idx < 0) {
+              E.alarms.unshift({ ts: now, key, type, vid: v.id, who, title: TITLE[type], sev, cleared: false, acked: false, critical: sev === 'CRITICAL', lat: v.lat, lon: v.lon })
+              E.events.unshift({ ts: now, sev, type, vid: v.id, who, title: TITLE[type], cleared: false })
+            } else if (!on && idx >= 0) {
+              E.alarms.splice(idx, 1)
+              E.events.unshift({ ts: now, sev, type, vid: v.id, who, title: TITLE[type], cleared: true })
+            }
+          }
+        }
+        E.events = E.events.slice(0, 50)
+        const list = E.alarms.map((a) => Object.assign({}, a))
+        const alarms = { list, active: list.length, critical: list.filter((a) => a.sev === 'CRITICAL').length, unacked: list.filter((a) => a.critical && !a.acked).length }
+        // road safety status, same order of precedence and texts as the View model function
+        const name = (v) => 'Vehicle ' + v.id
+        const items = []
+        const sos = vehicles.find((v) => v.crash)
+        const crit = vehicles.find((v) => v.warn === 2)
+        const caut = vehicles.find((v) => v.warn === 1)
+        const brake = vehicles.find((v) => v.hardBrake)
+        const haz = vehicles.find((v) => v.hazard)
+        vehicles.filter((v) => v.crash).forEach((v) => items.push({ text: 'SOS · ' + name(v), cls: 'crit' }))
+        if (crit) items.push({ text: 'Collision risk: critical', cls: 'crit' }); else if (caut) items.push({ text: 'Collision risk: caution', cls: 'warn' })
+        vehicles.filter((v) => v.hardBrake).forEach((v) => items.push({ text: 'Hard braking · ' + name(v), cls: 'warn' }))
+        vehicles.filter((v) => v.hazard).forEach((v) => items.push({ text: 'Hazard · ' + name(v), cls: 'warn' }))
+        // who is ahead of whom in the convoy, with the gap and TTC of that pair
+        const ahead = { 1: { id: 2, g: st.gap, ttc: st.ttc }, 2: { id: 3, g: st.g3, ttc: null }, 4: { id: 1, g: st.g4, ttc: null } }
+        const closing = (v) => { const a = ahead[v.id] || ahead[1]; return 'Vehicle ' + v.id + ' is closing on Vehicle ' + a.id + ': ' + a.g.toFixed(1) + ' m apart' +
+          (a.ttc !== null ? ', about ' + a.ttc.toFixed(1) + ' s to collision at current speeds' : '') + '. Simulated: estimated risk, not a collision.' }
+        let safety
+        if (sos) safety = { state: 'CRITICAL', title: 'SOS: crash detected on ' + name(sos), detail: 'Simulated crash. The vehicle broadcasts its GPS location every second.', items }
+        else if (crit) safety = { state: 'CRITICAL', title: 'Collision risk: critical', detail: closing(crit), items }
+        else if (caut) safety = { state: 'WARNING', title: 'Collision risk: caution', detail: closing(caut), items }
+        else if (brake) safety = { state: 'WARNING', title: 'Emergency braking by ' + name(brake), detail: 'Hard braking detected; a brake alert was broadcast to the vehicles behind it.', items }
+        else if (haz) safety = { state: 'WARNING', title: 'Road hazard reported by ' + name(haz), detail: 'A pothole or road hazard was detected and shared with nearby vehicles. It is marked on the map.', items }
+        else safety = { state: 'SAFE', title: 'Normal', detail: 'No collision risk detected. Vehicles ' + link.distance.toFixed(1) + ' m apart.', items: [{ text: 'No braking events', cls: 'ok' }, { text: 'No hazards', cls: 'ok' }] }
+        const S = (k, nm, icon, state, text) => ({ k, name: nm, icon, state, text, tip: '' })
+        const system = [
+          S('radio', 'V2V radio', 'mdi-radio-tower', 'ok', 'Active'), S('gps', 'GPS (gateway)', 'mdi-crosshairs-gps', 'ok', 'Fix'), S('imu', 'IMU (gateway)', 'mdi-axis-arrow', 'ok', 'OK'),
+          S('gw', 'Gateway', 'mdi-router-wireless', 'ok', 'Vehicle 1'), S('modbus', 'Modbus', 'mdi-swap-horizontal', 'ok', 'Simulated'),
+          S('db', 'Database', 'mdi-database-outline', 'unknown', 'Not recording'), S('sim', 'Browser simulation', 'mdi-flask-outline', 'warn', 'On')
+        ]
+        const gateway = { id: 1, fw: 'sim', uptime: Math.round(E.up), radioOk: true, gpsOk: true, imuOk: true, simMode: true, neighbors: vehicles.length - 1, rx: Math.round(E.rx) % 65536, tx: Math.round(E.tx) % 65536, crc: 0, rttMs: rtt, acks: Math.round(E.acks) }
+        const source = { mode: 'BROWSER', port: 'browser', browser: true, kind: 'sim', label: 'Simulation', detail: 'Simulation running in this browser: no hardware, nothing is sent to the gateway or stored in the historian.' }
+        return { ts: now, conn: { online: true, connecting: false, errorSince: null, lastOkTs: now }, source, gateway, vehicles, link, linkQuality, safety, alarms, events: E.events.map((e) => Object.assign({}, e)), hazards: E.hz.map((x) => Object.assign({}, x)), system }
+      }
+      // one history sample (2 s), capped at 300 samples = 10 min like the View model function
+      const sample = (now) => {
+        const H = E.H; const st = E.st
+        H.t.push(now); H.txr.push(bsmHz); H.rxr.push(r1(Math.max(0, bsmHz * st.pdr / 100 + rnd(0.2)))); H.pdr.push(r1(st.pdr)); H.rssi.push(st.rssi); H.snr.push(st.snr); H.dist.push(r1(st.gap))
+        for (const id of Object.keys(H.v)) { H.v[id].spd.push(r1(st.sp[id])); H.v[id].acc.push(r1(st.ac[id])) }
+        const cut = H.t.length - 300
+        if (cut > 0) {
+          for (const k of ['t', 'txr', 'rxr', 'pdr', 'rssi', 'snr', 'dist']) H[k].splice(0, cut)
+          for (const id of Object.keys(H.v)) { H.v[id].spd.splice(0, cut); H.v[id].acc.splice(0, cut) }
+        }
+        E.hist = { t: H.t.slice(), txr: H.txr.slice(), rxr: H.rxr.slice(), pdr: H.pdr.slice(), rssi: H.rssi.slice(), snr: H.snr.slice(), dist: H.dist.slice(), v: Object.fromEntries(Object.keys(H.v).map((id) => [id, { spd: H.v[id].spd.slice(), acc: H.v[id].acc.slice() }])) }
+      }
+      const tick = () => {
+        // a hidden tab gets throttled timers: the step is capped at 1 s, so simulated time slows instead of jumping
+        const nowP = performance.now(); const dt = Math.min(1, Math.max(0.05, (nowP - E.last) / 1000)); E.last = nowP
+        const now = Date.now()
+        step(dt)
+        if (now - E.hLast >= 2000) { E.hLast = now; sample(now) }
+        E.snap = { model: build(now), hist: E.hist }
+        for (const f of E.subs.slice()) f(E.snap)
+      }
+      E.scenario = (name) => {
+        if (!SC[name]) name = 'closing'
+        if (name === E.name && E.H) return
+        E.name = name; reset()
+        // pre-fill 2 minutes (3 cycles) of history so the charts are not empty
+        const base = Date.now() - 120000
+        for (let k = 0; k < 480; k++) { step(0.25); if (k % 8 === 0) sample(base + k * 250) }
+        E.hLast = Date.now()
+        E.last = performance.now()
+        if (E.subs.length) tick()
+      }
+      E.subscribe = (f) => {
+        // first subscriber after a pause (simulation turned off and on again): start the scenario afresh
+        if (!E.subs.length && E.snap && Date.now() - E.snap.model.ts >= 5000) E.H = null
+        if (!E.H) E.scenario(E.name)
+        E.subs.push(f)
+        if (!E.timer) { E.last = performance.now(); E.timer = setInterval(tick, 250) }
+        if (E.snap) f(E.snap); else tick()
+        return () => {
+          E.subs = E.subs.filter((x) => x !== f)
+          if (!E.subs.length && E.timer) { clearInterval(E.timer); E.timer = null }
+        }
+      }
+      window.$v2vSim = E
+      return E
     },
 
     // ---------------- Leaflet map (Leaflet is served by the worldmap node at /worldmap/leaflet)
@@ -298,13 +659,22 @@
 
       // reported hazards (tooltip keeps the latest report count) and active SOS positions
       const hz = (this.m && this.m.hazards) || []
+      const hzSeen = {}
       for (const hzd of hz) {
+        hzSeen[hzd.name] = true
         const tip = 'Road hazard ' + hzd.name + ' · ' + hzd.count + ' report' + (hzd.count > 1 ? 's' : '')
-        if (!lf.haz[hzd.name]) {
+        const hm = lf.haz[hzd.name]
+        if (!hm) {
           lf.haz[hzd.name] = L.marker([hzd.lat, hzd.lon], { icon: L.divIcon({ className: 'vx-haz-icon', html: '<div class="vx-haz"><span>!</span></div>', iconSize: [28, 28], iconAnchor: [14, 14] }) })
             .bindTooltip(tip).addTo(map)
-        } else if (lf.haz[hzd.name].getTooltip().getContent() !== tip) lf.haz[hzd.name].setTooltipContent(tip)
+        } else {
+          // the same name can come back at another place (simulation restarted, live <-> simulation switch)
+          const ll = hm.getLatLng()
+          if (ll.lat !== hzd.lat || ll.lng !== hzd.lon) hm.setLatLng([hzd.lat, hzd.lon])
+          if (hm.getTooltip().getContent() !== tip) hm.setTooltipContent(tip)
+        }
       }
+      for (const name of Object.keys(lf.haz)) if (!hzSeen[name]) { map.removeLayer(lf.haz[name]); delete lf.haz[name] }
       const sosNow = {}
       for (const v of this.vs) if ((v.crash || v.rollover) && v.gpsValid) sosNow[v.id] = v
       for (const id of Object.keys(sosNow)) {

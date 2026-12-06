@@ -37,7 +37,10 @@
       </div>
       <div class="sh-stats">
         <span class="vx-badge" :class="'s-' + conn.cls" :title="conn.tip">{{ conn.text }}</span>
-        <span class="sh-src" :class="modeCls" :title="modeTip">
+        <button v-if="simOn" class="sh-src src-sim sh-src-btn" :title="modeTip + ' Click to return to live data.'" @click="setSim(false)">
+          <v-icon icon="mdi-flask-outline" size="16"></v-icon>SIM<small>browser · click for live</small>
+        </button>
+        <span v-else class="sh-src" :class="modeCls" :title="modeTip">
           <v-icon :icon="mode === 'LIVE' ? 'mdi-access-point' : (mode === 'SIM' ? 'mdi-flask-outline' : 'mdi-help')" size="16"></v-icon>{{ mode }}
           <small v-if="modeSub">{{ modeSub }}</small>
         </span>
@@ -74,6 +77,7 @@ export default {
       operatorOnly: ['/communication', '/history', '/controls'],   // not shown to vehicle owners
       items: [
         { p: '/overview', t: 'Overview', i: 'mdi-view-dashboard-outline' },
+        { p: '/twin', t: 'Live Twin', i: 'mdi-road-variant' },
         { p: '/map', t: 'Live Map', i: 'mdi-map-marker-radius-outline' },
         { p: '/vehicles', t: 'Vehicles', i: 'mdi-car-multiple' },
         { p: '/driver', t: 'Driver View', i: 'mdi-steering' },
@@ -91,7 +95,7 @@ export default {
     // Owners get their own vehicle's pages; fleet-wide and control pages stay with the operator.
     navItems () {
       if (!this.isOwner) return this.items
-      const ownerNames = { '/vehicles': 'My Vehicle', '/alarms': 'My Alerts' }
+      const ownerNames = { '/twin': 'My Drive', '/vehicles': 'My Vehicle', '/alarms': 'My Alerts' }
       return this.items.filter((i) => !this.operatorOnly.includes(i.p)).map((i) => Object.assign({}, i, { t: ownerNames[i.p] || i.t }))
     },
     sosRecent () { return (this.me && this.me.sosRecent) || [] },
@@ -107,7 +111,7 @@ export default {
       if (this.m.conn.connecting) return { cls: 'unk', text: 'Connecting', tip: 'Opening the Modbus connection' }
       return { cls: 'crit', text: 'Gateway offline', tip: 'No Modbus answer from the gateway' }
     },
-    // LIVE = real gateway with real sensors; SIM = real gateway flashed with firmware SIM_MODE (simulated GPS)
+    // LIVE = real gateway with real sensors; SIM = browser simulation, or a gateway flashed with firmware SIM_MODE
     mode () { return !this.m ? '?' : (this.m.source.kind === 'live' ? 'LIVE' : 'SIM') },
     modeCls () { return this.mode === 'LIVE' ? 'src-live' : (this.mode === 'SIM' ? 'src-sim' : 'src-unk') },
     modeSub () {
@@ -193,6 +197,7 @@ html.v2v-collapsed .sh-collapse { position: static; margin: 0 auto; }
 .sh-src small { font-size: 11px; font-weight: 500; letter-spacing: 0; opacity: .9; padding-left: 6px; border-left: 1px solid currentColor; }
 .sh-src.src-live { color: var(--ok); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .sh-src.src-sim { color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.sh-src-btn { font-family: inherit; cursor: pointer; min-height: 32px; } .sh-src-btn:hover { filter: brightness(1.05); } .sh-src-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sh-src.src-unk { color: var(--unk); background: var(--unk-bg); border-color: var(--border2); }
 .sh-gw { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; padding-left: 12px; border-left: 1px solid var(--border); }
 .sh-gw small { display: block; font-size: 10.5px; color: var(--muted); font-weight: 500; line-height: 1; }
