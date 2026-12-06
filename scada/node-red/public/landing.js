@@ -7,6 +7,27 @@
   const $$ = (s, el) => [...(el || document).querySelectorAll(s)]
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const REMEMBER_KEY = 'v2v-login'
+  const THEME_KEY = 'v2v-theme' // shared with the dashboard (ui/shell.vue)
+
+  // ---------- light / dark theme: saved choice, else the system setting (index.html sets it before first paint)
+  const root = document.documentElement
+  const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+  function savedTheme () { try { const t = localStorage.getItem(THEME_KEY); return t === 'dark' || t === 'light' ? t : null } catch (e) { return null } }
+  function applyTheme (t) {
+    root.setAttribute('data-theme', t)
+    const btn = $('#themeBtn')
+    const label = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+    btn.setAttribute('aria-label', label); btn.title = label
+    $('#themeColor').setAttribute('content', t === 'dark' ? '#0b1019' : '#eef1f5')
+  }
+  applyTheme(savedTheme() || (darkMq && darkMq.matches ? 'dark' : 'light'))
+  $('#themeBtn').addEventListener('click', () => {
+    const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
+    try { localStorage.setItem(THEME_KEY, t) } catch (e) { /* storage unavailable: still switch for this visit */ }
+    applyTheme(t)
+  })
+  if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', (e) => { if (!savedTheme()) applyTheme(e.matches ? 'dark' : 'light') })
+  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) applyTheme(savedTheme() || (darkMq && darkMq.matches ? 'dark' : 'light')) })
 
   async function api (path, body) {
     const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' } : { credentials: 'same-origin', cache: 'no-store' }
@@ -209,7 +230,7 @@
       else localStorage.removeItem(REMEMBER_KEY)
     } catch (err) { /* storage unavailable */ }
     const first = r.profile && r.profile.name ? r.profile.name.split(' ')[0] : ''
-    succeed(form, 'Signed In', 'Welcome back' + (first ? ', ' + first : '') + '. Opening your dashboard…', nextUrl())
+    succeed(form, 'Signed in', 'Welcome back' + (first ? ', ' + first : '') + '. Opening your dashboard…', nextUrl())
   })
 
   // ---------- create account
@@ -221,7 +242,7 @@
     if (!validate(form)) return
     const v = values(form)
     v.obuId = Number(v.obuId)
-    if (await submit(form, '/register', v, 'Creating account…')) succeed(form, 'Account Created', 'Account created. Opening your dashboard…', '/dashboard/overview')
+    if (await submit(form, '/register', v, 'Creating account…')) succeed(form, 'Account created', 'Account created. Opening your dashboard…', '/dashboard/overview')
   })
 
   // ---------- already signed in
