@@ -68,7 +68,7 @@
             <span :class="gpsOk ? 'ok' : 'bad'" :title="gpsOk ? 'GPS fix' : 'No GPS fix'"><i></i>GPS</span>
             <span :class="linkOk ? 'ok' : 'bad'" :title="linkOk ? 'Other vehicle heard over the V2V radio' : 'No other vehicle heard'"><i></i>V2V</span>
             <span :class="online ? 'ok' : 'bad'" :title="online ? 'Live data' : 'No live data'"><i></i>Data</span>
-            <span v-if="m && m.source.kind !== 'live'" class="sim" :title="m.source.detail">FW SIM</span>
+            <span v-if="m && m.source.kind !== 'live'" class="sim" :title="m.source.detail">{{ m.source.browser ? 'SIM' : 'FW SIM' }}</span>
           </div>
         </div>
       </div>
@@ -219,7 +219,7 @@ export default {
     levelText () { return { green: 'Safe', amber: 'Caution', red: 'Critical', sos: 'Emergency', off: 'Unknown' }[this.view.tone] || '' },
     // Nearby vehicles in metres relative to my car: fwd = ahead (+) / behind (-), right = right (+) / left (-).
     p3 () {
-      if (!this.online) return { ok: false, why: 'No live data', cars: [] }
+      if (!this.online) return { ok: false, why: this.streamOk ? 'Gateway offline: no OBU reporting, so no vehicle is shown' : 'No live data from SCADA', cars: [] }
       const me = this.mine
       if (!me || !me.online) return { ok: false, why: (this.isOwner ? 'Your vehicle' : 'Vehicle ' + this.myId) + ' is not reporting', cars: [] }
       if (!me.gpsValid) return { ok: false, why: 'Your vehicle has no GPS fix, so nearby vehicles cannot be placed', cars: [] }
@@ -291,7 +291,7 @@ export default {
       return out
     },
     view () {
-      if (!this.online) return { tone: 'off', icon: 'mdi-lan-disconnect', word: 'No data', sub: 'Safety status unknown: no live data' }
+      if (!this.online) return { tone: 'off', icon: 'mdi-lan-disconnect', word: 'No data', sub: 'Safety status unknown: ' + (this.streamOk ? 'gateway offline' : 'no live data') }
       const v = this.mine
       if (!v || !v.online) return { tone: 'off', icon: 'mdi-car-off', word: 'Not heard', sub: (this.isOwner ? 'Your vehicle' : 'Vehicle ' + this.myId) + ' is not reporting' }
       const crashOther = this.others.find((o) => o.crash || o.rollover)
@@ -373,6 +373,8 @@ export default {
           clearTimeout(to)
           if (this.dmState === 'off') return
           this.dmLayers()
+          // compact attribution starts folded (the "i" button opens it), so it does not cover the road
+          el.querySelectorAll('.maplibregl-compact-show').forEach((x) => x.classList.remove('maplibregl-compact-show'))
           this.dmState = 'ok'
           this.$nextTick(() => { map.resize(); this.dmTarget(); this.disposeScene() })   // map is up: free the drawn scene
         })
@@ -580,8 +582,10 @@ export default {
       const R = Math.max(26, Math.min(200, need)) * cam.zoom
       const el = this.$refs.dmap
       const H = Math.max(200, el ? el.clientHeight : 600)
-      // MapLibre (512 px tiles): metres per pixel = 78271.517 x cos(lat) / 2^zoom
-      const mpp = R / (H * (top ? 0.9 : 0.95))
+      const fb = this.dmFreeBand(H)
+      // MapLibre (512 px tiles): metres per pixel = 78271.517 x cos(lat) / 2^zoom. A short free band (phones, where the
+      // key numbers sit at the bottom of the view) zooms out a little so the road ahead still fits.
+      const mpp = R / (Math.min(H, (fb.b - fb.t) * 1.3) * (top ? 0.9 : 0.95))
       const zoom = Math.max(15, Math.min(20, Math.log2(78271.517 * Math.cos(ref.lat * rad) / mpp)))
       const pitch = top ? 0 : 58
       const bear = (ref.h - cam.yaw / rad + 360) % 360
@@ -599,7 +603,32 @@ export default {
       D.settled = Math.abs(c.lat - before[0]) < 1e-7 && Math.abs(c.lon - before[1]) < 1e-7 && c.b === before[2] &&
         Math.abs(c.z - before[3]) < 0.002 && Math.abs(c.p - before[4]) < 0.05
       D.cam = c
-      D.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch: c.p, padding: { top: top ? 0 : Math.round(H * 0.46), bottom: 0, left: 0, right: 0 } })
+      // your car sits at 70 % down the free band (driver view: most of the screen shows the road ahead) or in its
+      // middle (top view); MapLibre puts the centre in the middle of the padded area
+      const carY = top ? (fb.t + fb.b) / 2 : fb.t + 0.7 * (fb.b - fb.t)
+      const padT = Math.max(0, Math.round(2 * carY - H)); const padB = Math.max(0, Math.round(H - 2 * carY))
+      D.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch: c.p, padding: { top: padT, bottom: padB, left: 0, right: 0 } })
+    },
+    // Vertical band of the view that the overlay panels leave free in the middle column (where your car is drawn):
+    // below the alert card, above whatever panel sits at the bottom on narrow screens. Measured twice a second.
+    dmFreeBand (H) {
+      const D = this.$_dm
+      const now = performance.now()
+      if (D.fb && D.fb.h === H && now - D.fb.at < 500) return D.fb
+      const el = this.$refs.dmap; const root = this.$refs.root
+      let t = 0; let b = H
+      if (el && root) {
+        const M = el.getBoundingClientRect()
+        const cx0 = M.left + M.width * 0.38; const cx1 = M.left + M.width * 0.62
+        for (const o of root.querySelectorAll('.dv-tl, .dv-alert, .dv-l, .dv-bl, .dv-br')) {
+          const r = o.getBoundingClientRect()
+          if (!r.width || r.right < cx0 || r.left > cx1 || r.bottom < M.top || r.top > M.bottom) continue
+          if ((r.top + r.bottom) / 2 - M.top < H / 2) t = Math.max(t, r.bottom - M.top + 8); else b = Math.min(b, r.top - M.top - 8)
+        }
+      }
+      if (b - t < H * 0.4) { t = 0; b = H }
+      D.fb = { t, b, h: H, at: now }
+      return D.fb
     },
 
     // ---------------- Three.js (served locally from node_modules/three/build at /vendor/three/)
@@ -1108,5 +1137,7 @@ export default {
 
 @media (max-width: 1024px) { .dv-tl { max-width: none; right: 16px; } .dv-alert { top: 84px; } .dv-l { top: auto; bottom: 96px; transform: none; flex-direction: row; } .dv-stat b { font-size: 20px; } .dv-br { display: none; } .hud-low { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .hud { padding: 8px; } .dv { height: clamp(460px, calc(100vh - 120px), 760px); } .dv-sv { font-size: 28px; padding: 6px 12px; } .dv-lvl { display: none; } .dv-speed { border-left: 4px solid var(--tc); } .dv-tl { flex-wrap: nowrap; left: 8px; right: 8px; top: 8px; gap: 6px; } .dv-seg button { padding: 6px 9px; } .dv-alert { top: 74px; } .dv-alert { min-width: 0; width: calc(100% - 32px); } .dv-l { left: 8px; right: 8px; justify-content: space-between; padding: 4px; } .dv-stat { padding: 6px; gap: 6px; } .dv-stat .v-icon { display: none; } .dv-bl { display: none; } .dv-r { right: 8px; top: 156px; } .dv-btn { width: 44px; height: 44px; } }
+/* phones: the speed box keeps its full "km/h"; the vehicle picker buttons get narrower (still 44 px targets) */
+@media (max-width: 420px) { .dv-speed { flex: none; } .dv-seg { min-width: 0; } .dv-seg button { padding: 6px 6px; gap: 5px; min-width: 44px; justify-content: center; } }
 @media (prefers-reduced-motion: reduce) { .hud *, .hud .dv-alert { animation: none !important; transition: none !important; } }
 </style>

@@ -6,22 +6,24 @@
           <div class="vx-seg">
             <button v-for="l in ['Satellite', 'Streets', 'Dark']" :key="l" :class="{ on: mapLayer === l }" @click="mapSetLayer(l)">{{ l }}</button>
           </div>
-          <button class="vx-btn sm" @click="mapFit" title="Zoom to show all vehicles"><v-icon icon="mdi-fit-to-screen-outline" size="16"></v-icon>Fit</button>
-          <button class="vx-btn sm" :class="{ primary: follow }" @click="follow = !follow" title="Keep all vehicles in view as they move"><v-icon icon="mdi-crosshairs-gps" size="16"></v-icon>Follow</button>
+          <button class="vx-btn sm mpx-btn" @click="mapFit" title="Zoom once to show all vehicles"><v-icon icon="mdi-fit-to-screen-outline" size="16"></v-icon>Fit</button>
+          <button class="vx-btn sm mpx-btn" :class="{ primary: follow }" :aria-pressed="follow" @click="follow = !follow" title="Keep all vehicles in view as they move (moving the map by hand turns this off)"><v-icon icon="mdi-crosshairs-gps" size="16"></v-icon>{{ follow ? 'Following' : 'Follow' }}</button>
         </div>
       </div>
       <div class="vx-card-b" style="flex:1;display:flex">
-        <div class="vx-map" style="flex:1;min-height:560px">
+        <div class="vx-map mpx-map">
           <div ref="map" style="position:absolute;inset:0"></div>
-          <div class="vx-map-over" style="left:10px;bottom:22px">
-            <div class="mpx-lgt">Legend</div>
+          <!-- legend: open on wide screens, a small toggle on phones so it never hides the vehicles -->
+          <details class="vx-map-over mpx-legend" :open="legendOpen" @toggle="legendOpen = $event.target.open; $nextTick(() => follow && mapFollowStep())">
+            <summary class="mpx-lgt">Legend</summary>
             <div v-for="v in vs" :key="'l' + v.id" class="mpx-lg"><span class="vx-dot" :style="{ background: vColor(v.id) }"></span>{{ vName(v) }}{{ v.isGateway && !isOwner ? ' (gateway)' : '' }}</div>
             <div v-if="isOwner && vs.some((v) => v.anon)" class="mpx-lg vx-faint">Click a nearby car to see its number</div>
             <div class="mpx-lg"><span class="mpx-dash"></span>V2V link (colour = warning level)</div>
             <div class="mpx-lg"><span class="mpx-haz"></span>Reported road hazard</div>
             <div class="mpx-lg"><span class="mpx-sos"></span>SOS location</div>
-          </div>
+          </details>
           <div v-if="mapErr" class="vx-empty" style="position:absolute;inset:0"><v-icon icon="mdi-map-marker-off" size="34"></v-icon>Map unavailable: {{ mapErr }}</div>
+          <div v-else-if="m && !vs.some((v) => v.gpsValid)" class="vx-map-over mpx-none" role="status">{{ vs.length ? 'No vehicle has a GPS fix, so nothing can be placed on the map.' : (online ? 'No OBU reporting, so no vehicle is shown.' : 'Gateway offline: no OBU reporting, so no vehicle is shown.') }}</div>
         </div>
       </div>
     </div>
@@ -86,9 +88,13 @@
 <script>
 export default {
   mixins: [V2V_SHARED],
-  data () { return { follow: false } },
+  // follow is on by default (the vehicles drive about 15 m every second, so a still map is empty within a minute)
+  data () { return { follow: localStorage.getItem('v2v-map-follow') !== '0', legendOpen: window.innerWidth > 1100 && window.innerHeight >= 700 } },   // open only where the map is large
   mounted () { this.mapInit(this.$refs.map) },
-  watch: { m () { this.mapUpdate(); if (this.follow) this.mapFit(); if (!this.selId && this.vs.length) this.selId = (this.ownVs[0] || this.vs[0]).id } },
+  watch: {
+    m () { this.mapUpdate(); if (this.follow) this.mapFollowStep(); if (!this.selId && this.vs.length) this.selId = (this.ownVs[0] || this.vs[0]).id },
+    follow (on) { localStorage.setItem('v2v-map-follow', on ? '1' : '0'); if (on) this.mapFollowStep() }
+  },
   computed: {
     link () { return this.m && this.m.link },
     sel () { return this.vs.find((v) => v.id === this.selId) || null },
@@ -97,21 +103,35 @@ export default {
   methods: {
     pick (id) { this.selId = id; this.mapUpdate() },
     center (v) { this.centerLL(v.lat, v.lon) },
-    centerLL (lat, lon) { if (this.$_lf) this.$_lf.map.setView([lat, lon], Math.max(this.$_lf.map.getZoom(), 18)) }
+    // centring on one vehicle or hazard is a manual view: follow mode stops so it does not pull the map back
+    centerLL (lat, lon) { if (this.$_lf) { this.follow = false; this.$_lf.map.setView([lat, lon], Math.max(this.$_lf.map.getZoom(), 18)) } }
   }
 }
 </script>
 
 <style>
-.mpx { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; min-height: calc(100vh - 110px); }
-.mpx-main { display: flex; flex-direction: column; }
+/* wide: the map card fills the window height and stays put while the side panels scroll, so the whole map
+   (legend included) is always on screen */
+.mpx { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.mpx-main { display: flex; flex-direction: column; position: sticky; top: calc(var(--hdr) + 20px); height: calc(100vh - var(--hdr) - 40px); min-height: 520px; }
 .mpx-side { display: flex; flex-direction: column; gap: 16px; }
-.mpx-lgt { font-weight: 700; margin-bottom: 4px; }
+.mpx-map { flex: 1; min-height: 400px; }
+.vx-map-over.mpx-legend { left: 10px; bottom: 22px; max-width: calc(100% - 20px); padding: 0 12px; }
+.vx-map-over.mpx-legend[open] { padding-bottom: 8px; }
+.mpx-lgt { font-weight: 700; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; list-style: none; }
+.mpx-lgt::-webkit-details-marker { display: none; }
+.mpx-lgt::after { content: "▾"; font-size: 11px; color: var(--muted); }
+.mpx-legend:not([open]) .mpx-lgt::after { content: "▸"; }
+.mpx-lgt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mpx-none { left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(360px, calc(100% - 40px)); text-align: center; font-size: 13.5px; padding: 12px 16px; }
+.mpx-btn { min-height: 40px; }
+@media (pointer: coarse), (max-width: 760px) { .mpx-btn { min-height: 44px; } }
 .mpx-lg { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .mpx-dash { width: 18px; border-top: 3px dashed #8ab4f8; }
 .mpx-haz { width: 13px; height: 13px; background: #facc15; transform: rotate(45deg); border-radius: 2px; flex: none; display: inline-block; }
 .mpx-sos { width: 13px; height: 13px; background: #dc2626; border-radius: 50%; flex: none; display: inline-block; }
 .mpx-hz { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .mpx-hz:last-child { border-bottom: 0; }
-@media (max-width: 1100px) { .mpx { grid-template-columns: 1fr; } .mpx .vx-map { min-height: 420px !important; } }
+@media (max-width: 1100px) { .mpx { grid-template-columns: 1fr; } .mpx-main { position: static; height: auto; min-height: 0; } .mpx .mpx-map { min-height: 460px; } }
+@media (max-width: 600px) { .mpx .mpx-map { min-height: 420px; } .mpx-main > .vx-card-b { padding: 4px 10px 12px; } }
 </style>

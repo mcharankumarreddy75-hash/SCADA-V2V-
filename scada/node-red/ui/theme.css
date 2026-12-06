@@ -58,9 +58,11 @@ html.v2v-nopop .v-snackbar { display: none !important; }
 @media (max-width: 760px) { .vx-grid > * { grid-column: span 12 !important; } }
 
 .vx-card { background: var(--panel); border: 1px solid var(--border2); border-radius: var(--r); box-shadow: none; min-width: 0; }
-.vx-card-h { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; font-weight: 600; font-size: 15px; letter-spacing: -.005em; }
+/* header controls wrap onto a second line on narrow cards instead of overflowing the page */
+.vx-card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 14px 18px 10px; font-weight: 600; font-size: 15px; letter-spacing: -.005em; }
 .vx-card-h .v-icon { color: var(--muted); }
-.vx-card-h .vx-right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-weight: 500; font-size: 13px; }
+.vx-card-h .vx-btn.primary .v-icon, .vx-btn.primary .v-icon { color: inherit; }
+.vx-card-h .vx-right { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 10px; font-weight: 500; font-size: 13px; max-width: 100%; }
 .vx-card-b { padding: 4px 18px 16px; }
 .vx-link { color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; background: none; border: 0; padding: 0; }
 .vx-link:hover { text-decoration: underline; }
@@ -98,7 +100,7 @@ html.v2v-nopop .v-snackbar { display: none !important; }
 .vx-kv > div:nth-last-child(-n+2) { border-bottom: 0; }
 
 /* tabs / segmented */
-.vx-seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--border2); border-radius: var(--r); padding: 3px; gap: 2px; }
+.vx-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; background: var(--panel2); border: 1px solid var(--border2); border-radius: var(--r); padding: 3px; gap: 2px; }
 .vx-seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 2px; cursor: pointer; transition: background .15s, color .15s; }
 .vx-seg button:hover { color: var(--text); }
 .vx-seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--border2); }

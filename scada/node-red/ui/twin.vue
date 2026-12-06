@@ -331,7 +331,10 @@ export default {
     closing () {
       const sc = this.scene
       if (!sc || sc.cars.length < 2) return null
-      const [back, front] = sc.cars.slice().sort((a, b) => a.x - b.x)
+      // the two vehicles of the V2V link (the gap and TTC shown beside it belong to that pair), else the first two
+      const lk = this.link
+      const pair = lk ? sc.cars.filter((c) => c.id === lk.a || c.id === lk.b) : []
+      const [back, front] = (pair.length === 2 ? pair : sc.cars).slice().sort((a, b) => a.x - b.x)
       if (back.speed === null || front.speed === null) return null
       return Math.max(0, back.speed - front.speed)
     },
@@ -612,6 +615,8 @@ export default {
           clearTimeout(to)
           if (this.mlState === 'off') return
           this.mlLayers()
+          // compact attribution starts folded (the "i" button opens it), so it does not cover the scene
+          el.querySelectorAll('.maplibregl-compact-show').forEach((x) => x.classList.remove('maplibregl-compact-show'))
           this.mlState = 'ok'
           this.$nextTick(() => { map.resize(); this.mlTarget() })
         })
@@ -706,8 +711,9 @@ export default {
       const lk = this.link
       const pa = lk && pos[lk.a]; const pb = lk && pos[lk.b]
       map.getSource('vlink').setData({ type: 'FeatureCollection', features: pa && pb ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[pa.lon, pa.lat], [pb.lon, pb.lat]] }, properties: { c: lk.warn === 2 ? '#ff5d52' : (lk.warn === 1 ? '#f5b841' : '#3fb6e8') } }] : [] })
-      this.mlMarks(pos, pa && pb ? { lon: (pa.lon + pb.lon) / 2, lat: (pa.lat + pb.lat) / 2 } : null)
+      // camera first, so the labels are laid out against the view that is drawn in this frame
       this.mlCamera(pos, dt)
+      this.mlMarks(pos, pa && pb ? { lon: (pa.lon + pb.lon) / 2, lat: (pa.lat + pb.lat) / 2 } : null)
     },
     // HTML labels that stay upright: speed per vehicle, gap pill on the link, SOS rings, hazards
     mlMarks (pos, mid) {
@@ -722,23 +728,69 @@ export default {
       }
       // the marker element belongs to MapLibre (it sets its classes and position); our styled box is its child
       const div = (cls, anchor, off) => () => { const el = document.createElement('div'); el.dataset.anchor = anchor; el.dataset.off = JSON.stringify(off); const b = document.createElement('div'); b.className = cls; el.appendChild(b); return el }
-      Object.keys(pos).sort((a, b) => a - b).forEach((id, i) => {
+      // speed labels and the gap pill are centre-anchored; mlLayout moves them so none covers another or a car
+      const ids = Object.keys(pos)
+      ids.forEach((id) => {
         const v = S.anim[id].v; const p = pos[id]
         const txt = this.shortName(v).replace('Vehicle ', 'V') + ' · ' + Math.round(v.speed || 0) + ' km/h'
         const cls = 'mlx-lbl l-' + this.vState(v).cls
-        put('l' + id, [p.lon, p.lat], div(cls, 'bottom', [0, -30 - (i % 2) * 18]), (el) => { if (el.textContent !== txt) el.textContent = txt; if (el.className !== cls) el.className = cls })
+        put('l' + id, [p.lon, p.lat], div(cls, 'center', [0, -40]), (el) => { if (el.textContent !== txt) el.textContent = txt; if (el.className !== cls) el.className = cls })
         if (v.crash || v.rollover) put('s' + id, [p.lon, p.lat], div('mlx-sos', 'center', [0, 0]), () => {})
       })
       const lk = this.link
       if (mid && lk) {
         const txt = this.fx(lk.distance, 1, ' m') + (lk.ttc !== null && lk.warn ? ' · ' + this.fx(lk.ttc, 1, ' s') : '')
         const cls = 'mlx-gap l-' + (lk.warn === 2 ? 'crit' : (lk.warn === 1 ? 'warn' : 'ok'))
-        put('gap', [mid.lon, mid.lat], div(cls, 'top', [0, 14]), (el) => { if (el.textContent !== txt) el.textContent = txt; if (el.className !== cls) el.className = cls })
+        put('gap', [mid.lon, mid.lat], div(cls, 'center', [0, 24]), (el) => { if (el.textContent !== txt) el.textContent = txt; if (el.className !== cls) el.className = cls })
       }
       for (const hz of ((this.m && this.m.hazards) || [])) put('h' + hz.name, [hz.lon, hz.lat], div('mlx-haz', 'bottom', [0, 0]), (el) => { el.textContent = '!' })
       for (const k of Object.keys(S.marks)) if (!want[k]) { S.marks[k].remove(); delete S.marks[k] }
+      this.mlLayout(pos, mid)
     },
-    // camera: behind the reference vehicle looking along its heading, zoomed to fit the vehicles within 110 m,
+    // Screen-space label layout: each speed label goes above its car (higher, or below the car, when that spot is
+    // taken); the gap pill goes beside the link line, on the side where it covers no label and no car.
+    mlLayout (pos, mid) {
+      const S = this.$_ml
+      const map = S.map
+      const CAR_PX = 16      // half size of the keep-out box around a drawn car
+      const GAP = 6          // px between labels
+      const placed = []
+      const hit = (r) => placed.reduce((a, q) => a + Math.max(0, Math.min(r.r, q.r) - Math.max(r.l, q.l) + GAP) * Math.max(0, Math.min(r.b, q.b) - Math.max(r.t, q.t) + GAP), 0)
+      const rect = (x, y, w, h) => ({ l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 })
+      const size = (mk) => { const e = mk.getElement().firstChild; return { w: e.offsetWidth || 90, h: e.offsetHeight || 22 } }
+      // labelSpot (shared.js): preferred free spot, with a short settle time so labels do not flicker between spots
+      const choose = (mk, cands, q, s) => {
+        const at = (c) => rect(q.x + c.dx, q.y + c.dy, s.w, s.h)
+        const c = cands[this.labelSpot(mk, cands.length, (i) => hit(at(cands[i])))]
+        return { c, r: at(c) }
+      }
+      // overlay panels and the space outside the scene count as taken
+      const W = this.fr ? this.fr.w : 0; const H = this.fr ? this.fr.h : 0
+      for (const o of (this.$_ovr || [])) placed.push({ l: o.l, t: o.t, r: o.r, b: o.b })
+      if (W && H) placed.push({ l: -1e4, t: -1e4, r: W + 1e4, b: 0 }, { l: -1e4, t: H, r: W + 1e4, b: H + 1e4 }, { l: -1e4, t: 0, r: 0, b: H }, { l: W, t: 0, r: W + 1e4, b: H })
+      const scr = {}
+      for (const id of Object.keys(pos)) { const q = map.project([pos[id].lon, pos[id].lat]); scr[id] = q; placed.push(rect(q.x, q.y, CAR_PX * 2, CAR_PX * 2)) }
+      // nearest car (lowest on screen) first: it gets the spot right above it
+      for (const id of Object.keys(scr).sort((a, b) => scr[b].y - scr[a].y)) {
+        const mk = S.marks['l' + id]
+        if (!mk) continue
+        const s = size(mk); const q = scr[id]
+        const cands = [-(CAR_PX + 8 + s.h / 2), -(CAR_PX + 8 + s.h * 1.5 + GAP), -(CAR_PX + 8 + s.h * 2.5 + GAP * 2), CAR_PX + 8 + s.h / 2]
+          .map((dy) => ({ dx: 0, dy })).concat([{ dx: CAR_PX + 10 + s.w / 2, dy: 0 }, { dx: -(CAR_PX + 10 + s.w / 2), dy: 0 }])
+        const best = choose(mk, cands, q, s)
+        placed.push(best.r)
+        mk.setOffset([Math.round(best.c.dx), Math.round(best.c.dy)])
+      }
+      const gm = S.marks.gap
+      if (gm && mid) {
+        const s = size(gm); const q = map.project([mid.lon, mid.lat])
+        const side = s.w / 2 + 16; const down = s.h / 2 + 14
+        const cands = [{ dx: side, dy: 0 }, { dx: -side, dy: 0 }, { dx: 0, dy: down }, { dx: 0, dy: -down }, { dx: side, dy: down }, { dx: -side, dy: down }, { dx: side * 1.8, dy: 0 }, { dx: -side * 1.8, dy: 0 }]
+        const best = choose(gm, cands, q, s)
+        gm.setOffset([Math.round(best.c.dx), Math.round(best.c.dy)])
+      }
+    },
+    // camera: behind the reference vehicle looking along its heading, zoomed to fit the vehicles within TWIN_FRAME_M,
     // kept inside the part of the scene that no overlay panel covers
     mlCamera (pos, dt) {
       const S = this.$_ml
@@ -747,31 +799,64 @@ export default {
       const vr = this.vs.find((v) => v.mine) || this.vs.find((v) => v.isGateway) || this.vs[0]
       const ref = (vr && pos[vr.id]) || pos[ids[0]]
       const rad = Math.PI / 180; const h = ref.h * rad; const mx = 111320 * Math.cos(ref.lat * rad)
+      // the whole convoy stays in view (4 vehicles spread over up to ~170 m); a vehicle farther than this is left out
+      const TWIN_FRAME_M = 200
       const near = ids.map((id) => pos[id]).map((p) => {
         const e = (p.lon - ref.lon) * mx; const n = (p.lat - ref.lat) * 111320
         return { p, f: e * Math.sin(h) + n * Math.cos(h), r: e * Math.cos(h) - n * Math.sin(h) }
-      }).filter((q) => Math.abs(q.f) <= 110 && Math.abs(q.r) <= 110)
+      }).filter((q) => Math.abs(q.f) <= TWIN_FRAME_M && Math.abs(q.r) <= TWIN_FRAME_M)
       const lat = near.reduce((s, q) => s + q.p.lat, 0) / near.length; const lon = near.reduce((s, q) => s + q.p.lon, 0) / near.length
       const F = this.fr || { w: 960, h: 540, zones: [{ l: 10, t: 10, r: 950, b: 530 }] }
-      const Z = this.pickZone(F, 420, 240)
+      // Screen box of the vehicles as drawn now, with room for the speed labels above the cars. The camera looks along
+      // the direction of travel, so the group is usually tall and narrow: the free zone is chosen for that shape.
+      const LBL_UP = 62; const LBL_SIDE = 62; const CAR_DOWN = 30   // px around the cars for labels and the car itself
+      let bx = null
+      if (S.cam && near.length) {
+        const pr = near.map((q) => S.map.project([q.p.lon, q.p.lat]))
+        bx = { x0: Math.min(...pr.map((a) => a.x)) - LBL_SIDE, x1: Math.max(...pr.map((a) => a.x)) + LBL_SIDE, y0: Math.min(...pr.map((a) => a.y)) - LBL_UP, y1: Math.max(...pr.map((a) => a.y)) + CAR_DOWN }
+      }
+      let Z = bx ? this.pickZone(F, bx.x1 - bx.x0, bx.y1 - bx.y0) : this.pickZone(F, 200, 360)
+      // keep the zone of the last frame unless the new one is clearly (15 %) better: no jumping between zones
+      const old = S.zone && F.zones.find((z) => z.l === S.zone.l && z.t === S.zone.t && z.r === S.zone.r && z.b === S.zone.b)
+      if (old && old !== Z && bx) {
+        const fit = (z) => Math.min((z.r - z.l) / (bx.x1 - bx.x0), (z.b - z.t) / (bx.y1 - bx.y0))
+        if (fit(Z) < fit(old) * 1.15) Z = old
+      }
+      S.zone = Z
       const zw = Math.max(120, Z.r - Z.l); const zh = Math.max(100, Z.b - Z.t)
       const fs = Math.max(...near.map((q) => q.f)) - Math.min(...near.map((q) => q.f))
       const rs = Math.max(...near.map((q) => q.r)) - Math.min(...near.map((q) => q.r))
       const pitch = 58
       const mpp = Math.max((rs + 30) / zw, (fs + 24) * Math.cos(pitch * rad) / zh)
-      const zoom = Math.max(15.5, Math.min(19.6, Math.log2(78271.517 * Math.cos(lat * rad) / mpp)))
+      const ZMIN = 15.5; const ZMAX = 19.6
+      let zoom = Math.max(ZMIN, Math.min(ZMAX, Math.log2(78271.517 * Math.cos(lat * rad) / mpp)))
+      let tLat = lat; let tLon = lon
+      // Measured framing: the estimate above ignores perspective (near cars look bigger than far ones) and the labels.
+      // Project the vehicles with the camera drawn now, add room for the speed labels above the cars, and steer
+      // centre and zoom so that box sits in the middle of the free zone and fills it.
+      if (bx) {
+        const { x0, x1, y0, y1 } = bx
+        const sc = Math.min(zw / (x1 - x0), zh / (y1 - y0))
+        // dead band: a few per cent of slack does not change the zoom, so the view does not pump while gaps change
+        const dz = Math.abs(Math.log2(sc)) < 0.1 ? 0 : Math.log2(sc) * 0.8
+        zoom = Math.max(ZMIN, Math.min(ZMAX, S.cam.z + dz))
+        const cc = S.map.project([S.cam.lon, S.cam.lat])
+        const t = S.map.unproject([cc.x - ((Z.l + Z.r) / 2 - (x0 + x1) / 2), cc.y - ((Z.t + Z.b) / 2 - (y0 + y1) / 2)])
+        tLat = t.lat; tLon = t.lng
+      }
       const snap = !S.cam || (this.$_rm && this.$_rm.matches)
       const k = (rate) => (snap ? 1 : 1 - Math.exp(-dt * rate))
       const c = S.cam || { lat, lon, b: ref.h, z: zoom }
       const before = [c.lat, c.lon, c.b]
-      c.lat += (lat - c.lat) * k(6); c.lon += (lon - c.lon) * k(6)
+      c.lat += (tLat - c.lat) * k(6); c.lon += (tLon - c.lon) * k(6)
       // the map turns slowly and ignores small wiggles, so the view stays calm through bends and junctions
       const db = (((ref.h - c.b) + 540) % 360) - 180
       if (snap || Math.abs(db) > 4) c.b = (c.b + (db - Math.sign(db) * (snap ? 0 : 4)) * k(1.1) + 360) % 360
-      c.z += (zoom - c.z) * k(2)
+      // zoom out quickly (a vehicle is leaving the view), zoom in calmly
+      c.z += (zoom - c.z) * k(zoom < c.z ? 3 : 1.5)
       // settled: the camera no longer moves visibly (lets mlFrame skip idle frames)
       S.settled = Math.abs(c.lat - before[0]) < 1e-7 && Math.abs(c.lon - before[1]) < 1e-7 && c.b === before[2] && Math.abs(zoom - c.z) < 0.002 &&
-        Math.abs(lat - c.lat) < 2e-7 && Math.abs(lon - c.lon) < 2e-7
+        Math.abs(tLat - c.lat) < 2e-7 && Math.abs(tLon - c.lon) < 2e-7
       S.cam = c
       S.map.jumpTo({ center: [c.lon, c.lat], zoom: c.z, bearing: c.b, pitch, padding: { left: Z.l, top: Z.t, right: Math.max(0, F.w - Z.r), bottom: Math.max(0, F.h - Z.b) } })
     },
@@ -812,6 +897,8 @@ export default {
         .filter((z) => z.r - z.l >= 120 && z.b - z.t >= 80)
       if (!zones.length) zones.push({ l: g, t: g, r: W - g, b: H - g })
       const fr = { w: W, h: H, zones }
+      // the panels over the scene, for the 3D label layout (mlLayout keeps labels off them)
+      this.$_ovr = [tl, tc, tr, bc, bl].filter(Boolean)
       if (JSON.stringify(fr) !== JSON.stringify(this.fr)) { this.fr = fr; if (this.$_ml) this.$_ml.dirty = true }
     },
     // the zone that fits a needW x needH box best (largest common scale)
@@ -829,6 +916,7 @@ export default {
       if (!lf) return
       const map = lf.map
       map.dragging.disable(); map.scrollWheelZoom.disable(); map.doubleClickZoom.disable(); map.boxZoom.disable(); map.keyboard.disable()
+      map.options.zoomSnap = 0.25   // quarter zoom steps: the convoy fills the free zone instead of jumping by 2x
       if (map.zoomControl) map.zoomControl.remove()
       if (lf.layer !== 'Satellite') { map.removeLayer(lf.layers[lf.layer]); lf.layers.Satellite.addTo(map); lf.layer = 'Satellite' }
       // no internet (tiles fail and none load): fall back to the 3D twin (drawn locally)
@@ -855,16 +943,20 @@ export default {
         for (const zn of F.zones) {
           const zw = zn.r - zn.l; const zh = zn.b - zn.t
           let zz = 15
-          for (let k = 20; k >= 15; k--) {
+          // margins: car markers and the (short) name labels under them
+          for (let k = 19; k >= 15; k -= 0.25) {
             const q = p.map((v) => map.project([v.lat, v.lon], k))
             const sx = Math.max(...q.map((a) => a.x)) - Math.min(...q.map((a) => a.x))
             const sy = (Math.max(...q.map((a) => a.y)) - Math.min(...q.map((a) => a.y))) * Math.cos(th)
-            if (sx + 150 <= zw && sy + 120 <= zh) { zz = k; break }
+            if (sx + 110 <= zw && sy + 120 <= zh) { zz = k; break }
           }
           const s = zz * 1e6 + Math.min(zw, zh)
           if (!best || s > best.s) best = { s, zz, zn }
         }
         z = best.zz; Z = best.zn
+        // zoom in only by half a level or more (the current zoom still fits), so the view does not pump
+        const z0 = map.getZoom()
+        if (z > z0 && z - z0 < 0.5) z = z0
       }
       let c = lf.L.latLng(lat, lon)
       if (Z) {
@@ -1152,13 +1244,14 @@ html.v2v-twin .nrdb-ui-page, html.v2v-twin body { background: var(--bg) !importa
   .twx-stage { bottom: auto; height: 360px; }
   .twx-lcol { display: contents; }
   .twx-ov, .twx-lcol > .twx-ov { position: relative; inset: auto; transform: none; width: auto; max-width: none; box-shadow: none; }
-  .twx-ov-bl { position: absolute; left: 10px; top: 306px; bottom: auto; }
+  /* the 3D / Satellite switch sits just under the scene, so the whole (small) scene is free for the vehicles */
+  .twx-ov-bl { position: relative; left: auto; top: auto; bottom: auto; order: 0; align-self: flex-start; box-shadow: none; }
   .twx-ov-tr { order: 1; } .twx-ov-tc { order: 2; } .twx-ov-tl { order: 3; } .twx-ov-bc { order: 4; flex-wrap: wrap; row-gap: 6px; }
   .twx-low { grid-template-columns: 1fr; } .twx-panel + .twx-panel { border-left: 0; border-top: 1px solid var(--border); }
   .twx-bar-c { order: 3; flex-basis: 100%; justify-content: flex-start; }
 }
 @container twx (max-width: 600px) {
-  .twx-hero { padding-top: 300px; } .twx-stage { height: 290px; } .twx-ov-bl { top: 236px; }
+  .twx-hero { padding-top: 330px; } .twx-stage { height: 320px; }
   .twx-mod { grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr); padding: 6px; }
   .twx-arrow i { width: 18px; } .twx-arrow small { display: none; }
   .twx-node { padding: 6px 1px; } .twx-node b { font-size: 11.5px; }
@@ -1167,7 +1260,7 @@ html.v2v-twin .nrdb-ui-page, html.v2v-twin body { background: var(--bg) !importa
   .twx-sens { grid-template-columns: 1fr; }
   .twx-cells b { font-size: 17px; } .twx-cells > div { padding: 7px 10px; }
   .twx-ov-tc td, .twx-ov-tc th { padding-left: 6px; padding-right: 6px; }
-  .twx-ov-bc { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); padding: 4px; }
+  .twx-ov-bc { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); padding: 4px; }
   .twx-ov-bc span { padding: 4px 8px; border-right: 0; }
   .twx-node b { white-space: normal; overflow-wrap: anywhere; }
 }

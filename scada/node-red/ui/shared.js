@@ -601,6 +601,13 @@
         this.$_lf = { L, map, layers, layer: name, cars: {}, line: null, dist: null, haz: {}, sos: {}, fitted: false }
         // re-layout markers (grouping, labels) whenever the zoom changes
         map.on('zoomend', () => this.mapUpdate())
+        // hand-driven pan or zoom ends follow mode, so the map does not fight the user
+        const user = () => this.mapUserMoved()
+        map.on('dragstart', user); map.on('dblclick', user)
+        el.addEventListener('wheel', user, { passive: true })
+        el.addEventListener('touchstart', (e) => { if (e.touches.length > 1) user() }, { passive: true })
+        const zc = el.querySelector('.leaflet-control-zoom')
+        if (zc) zc.addEventListener('click', user)
         // the container can change size (sidebar collapse, window resize); keep tiles correct
         this.$_ro = new ResizeObserver(() => map.invalidateSize())
         this.$_ro.observe(el)
@@ -615,13 +622,75 @@
       localStorage.setItem('v2v-maplayer', name)
       this.mapLayer = name
     },
+    // Free margins of the map (px): a base margin that scales with the map size, room for the car labels (drawn to
+    // the right of each car) and for every overlay panel inside the map box (legend, buttons), so a fitted view never
+    // puts a vehicle under a panel. Each overlay is avoided along the side where it costs the least space.
+    mapPads (extra = 1) {
+      const lf = this.$_lf
+      const box = lf.map.getContainer()
+      const w = box.clientWidth; const h = box.clientHeight
+      const base = Math.round(Math.max(28, Math.min(72, Math.min(w, h) * 0.1)) * extra)
+      const p = { l: base, t: base, r: base + Math.round(Math.min(150, w * 0.22)), b: base }
+      const host = box.parentElement
+      const B = box.getBoundingClientRect()
+      for (const el of host ? host.querySelectorAll('.vx-map-over, .vx-map-btn, .leaflet-control-zoom') : []) {
+        const r = el.getBoundingClientRect()
+        if (!r.width || !r.height) continue
+        const o = { l: r.left - B.left, t: r.top - B.top, r: r.right - B.left, b: r.bottom - B.top }
+        const left = (o.l + o.r) / 2 < w / 2; const top = (o.t + o.b) / 2 < h / 2
+        const gx = left ? o.r + 12 : w - o.l + 12; const gy = top ? o.b + 12 : h - o.t + 12
+        if (gx / w <= gy / h) { if (left) p.l = Math.max(p.l, gx); else p.r = Math.max(p.r, gx) } else if (top) p.t = Math.max(p.t, gy); else p.b = Math.max(p.b, gy)
+      }
+      // never pad away more than 60 % of the map in either direction
+      const sx = Math.min(1, w * 0.6 / (p.l + p.r)); const sy = Math.min(1, h * 0.6 / (p.t + p.b))
+      return { l: p.l * sx, t: p.t * sy, r: p.r * sx, b: p.b * sy }
+    },
+    // centre and zoom that show all placed vehicles inside the free part of the map (see mapPads)
+    // zoomAt: use this zoom instead of the fitted one (the centre still keeps the vehicles in the free area)
+    mapView (extra = 1, zoomAt = null) {
+      const lf = this.$_lf
+      if (!lf) return null
+      const L = lf.L; const map = lf.map
+      const pts = this.vs.filter((v) => v.gpsValid && !(v.lat === 0 && v.lon === 0)).map((v) => [v.lat, v.lon])
+      if (!pts.length) return null
+      const MAP_MAX_ZOOM = 19   // highest native zoom of the satellite and street tiles
+      const p = this.mapPads(extra)
+      const bounds = L.latLngBounds(pts)
+      const zoom = zoomAt !== null ? zoomAt : (pts.length === 1 ? MAP_MAX_ZOOM : Math.min(MAP_MAX_ZOOM, map.getBoundsZoom(bounds, false, L.point(p.l + p.r, p.t + p.b))))
+      const sw = map.project(bounds.getSouthWest(), zoom); const ne = map.project(bounds.getNorthEast(), zoom)
+      const center = map.unproject(sw.add(ne).divideBy(2).add(L.point((p.r - p.l) / 2, (p.b - p.t) / 2)), zoom)
+      return { center, zoom }
+    },
     mapFit () {
       const lf = this.$_lf
-      if (!lf) return
-      const pts = this.vs.filter((v) => v.gpsValid).map((v) => [v.lat, v.lon])
-      if (pts.length === 1) lf.map.setView(pts[0], 18)
-      else if (pts.length > 1) lf.map.fitBounds(pts, { padding: [120, 120], maxZoom: 18 })
+      const t = this.mapView()
+      if (lf && t) lf.map.setView(t.center, t.zoom, { animate: false })
     },
+    // Follow mode (Live Map, Overview): keep every vehicle in view as they drive. The zoom only changes when the
+    // vehicles no longer fit (zoom out) or fit comfortably one level closer (zoom in), so it does not pump.
+    mapFollowStep () {
+      const lf = this.$_lf
+      if (!lf) return
+      const map = lf.map
+      const fit = this.mapView(1)
+      if (!fit) return
+      const z0 = map.getZoom()
+      // how many times the vehicle group would fit into the free area at the current zoom
+      const pts = this.vs.filter((v) => v.gpsValid && !(v.lat === 0 && v.lon === 0)).map((v) => map.project([v.lat, v.lon], z0))
+      const p = this.mapPads(1); const S = map.getSize()
+      const room = Math.min((S.x - p.l - p.r) / Math.max(1, Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x))),
+        (S.y - p.t - p.b) / Math.max(1, Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y))))
+      let z = z0
+      // zoom out at once when they no longer fit; zoom in only with 15 % to spare one level closer
+      if (fit.zoom < z0) z = fit.zoom; else if (fit.zoom > z0 && room >= 2 / 0.85) z = z0 + 1
+      const t = z === fit.zoom ? fit : this.mapView(1, z)
+      const moved = map.latLngToContainerPoint(t.center).distanceTo(map.latLngToContainerPoint(map.getCenter()))
+      if (z === z0 && moved < 2) return
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      map.setView(t.center, z, { animate: !reduce, duration: 0.25, easeLinearity: 1 })
+    },
+    // the user moved or zoomed the map by hand: stop following (pages with a follow switch)
+    mapUserMoved () { if (this.$data && 'follow' in this.$data && this.follow) this.follow = false },
     // Car marker: the DOM is built once, then only the parts that change are touched (smooth
     // heading rotation, no flicker, clicks keep working while data streams in at 4 Hz).
     carMarker (L, v) {
@@ -634,7 +703,7 @@
       mk.on('click', () => { this.selId = (this.selId === v.id && v.anon) ? null : v.id; if (this.onSelect) this.onSelect(this.selId); this.mapUpdate() })
       return mk
     },
-    carRefresh (mk, v, selected, showLabel) {
+    carRefresh (mk, v, selected, showLabel, short) {
       const el = mk.getElement()
       if (!el) return
       const ring = el.querySelector('.vx-car-ring')
@@ -650,7 +719,8 @@
         const d = this.distTo(v)
         const sub = (d !== null && d !== undefined ? Math.round(d) + ' m away · ' : '') + (selected ? 'tap again to close' : 'tap to identify')
         text = esc(selected ? this.plateOf(v) : 'Nearby vehicle') + '<small>' + esc(sub) + '</small>'
-      } else text = esc(v.mine ? 'My vehicle · ' + v.plate : this.vName(v)) + '<small>' + Math.round(v.speed) + ' km/h · ' + v.dir + '</small>'
+      } else if (short) text = esc(v.mine ? 'My vehicle' : 'V' + v.id) + '<small>' + Math.round(v.speed) + ' km/h</small>'   // small map: short label
+      else text = esc(v.mine ? 'My vehicle · ' + v.plate : this.vName(v)) + '<small>' + Math.round(v.speed) + ' km/h · ' + v.dir + '</small>'
       if (lbl.$t !== text) { lbl.innerHTML = text; lbl.$t = text }
       lbl.style.display = showLabel ? '' : 'none'
     },
@@ -687,7 +757,9 @@
         grouped = placed.slice(1).every((v) => p0.distanceTo(pt(v)) < 70)
       }
       map.getContainer().classList.toggle('vx-z-low', zoom < 15)
-      for (const v of placed) this.carRefresh(lf.cars[v.id], v, sel === v.id, !grouped)
+      // short labels (V1, V2 ...) on small maps and in the tilted twin with a convoy, where long names overlap
+      const short = map.getSize().x < 520 || (placed.length > 2 && !!map.getContainer().closest('.twx-tilt'))
+      for (const v of placed) this.carRefresh(lf.cars[v.id], v, sel === v.id, !grouped, short)
 
       // V2V link: dashed line between the two vehicles of the link, labelled with the OBU-calculated distance
       const lk = this.m && this.m.link
@@ -733,6 +805,63 @@
       }
       for (const id of Object.keys(lf.sos)) if (!sosNow[id]) { lf.map.removeLayer(lf.sos[id]); delete lf.sos[id] }
       if (!lf.fitted && Object.keys(seen).length) { lf.fitted = true; this.mapFit() }
+      // the tilted twin layer lays out its own labels (twin.vue twinLabels)
+      if (!map.getContainer().closest('.twx-tilt')) this.mapLabels(placed, grouped)
+    },
+    // Pick a label spot. Candidates come in order of preference; overlapAt(i) = how much spot i covers other things.
+    // The first free spot wins, but a label only moves to a better spot after that spot has stayed free for
+    // LABEL_SETTLE updates (no flicker while vehicles move); when its spot gets covered it moves at once.
+    labelSpot (el, n, overlapAt) {
+      const LABEL_SETTLE = 12
+      const ov = []; let first = -1; let best = 0
+      for (let i = 0; i < n; i++) { ov[i] = overlapAt(i); if (!ov[i] && first < 0) first = i; if (ov[i] < ov[best]) best = i }
+      const want = first >= 0 ? first : best
+      const cur = el.$ci
+      if (cur !== undefined && cur < n && want !== cur && !ov[cur] && (el.$cn = (el.$cn || 0) + 1) < LABEL_SETTLE) return cur
+      el.$cn = 0; el.$ci = want
+      return want
+    },
+    // Label layout on the flat maps: a car label sits right of its car; when that spot covers another label, a car or
+    // the distance badge, it moves left of the car, or above / below. The distance badge moves the same way.
+    mapLabels (placed, grouped) {
+      const lf = this.$_lf
+      const map = lf.map
+      const items = []
+      const busy = []
+      const GAP = 4
+      const over = (a) => busy.reduce((s, b) => s + Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l) + GAP) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t) + GAP), 0)
+      for (const v of placed) { const q = map.latLngToContainerPoint([v.lat, v.lon]); busy.push({ l: q.x - 20, r: q.x + 20, t: q.y - 20, b: q.y + 20 }); items.push({ v, q }) }
+      // the map edges, the panels over the map (legend, buttons, zoom) and the SOS / hazard markers are taken too
+      const S = map.getSize(); const C0 = map.getContainer().getBoundingClientRect()
+      busy.push({ l: -1e4, t: -1e4, r: S.x + 1e4, b: 0 }, { l: -1e4, t: S.y, r: S.x + 1e4, b: S.y + 1e4 }, { l: -1e4, t: 0, r: 0, b: S.y }, { l: S.x, t: 0, r: S.x + 1e4, b: S.y })
+      const host = map.getContainer().parentElement
+      const others = [...(host ? host.querySelectorAll('.vx-map-over, .vx-map-btn, .leaflet-control-zoom') : []), ...map.getContainer().querySelectorAll('.vx-sos, .vx-haz')]
+      for (const el of others) { const r = el.getBoundingClientRect(); if (r.width) busy.push({ l: r.left - C0.left, t: r.top - C0.top, r: r.right - C0.left, b: r.bottom - C0.top }) }
+      const pick = (el, cands, base) => {
+        const at = (c) => ({ l: base.l + c[0], r: base.r + c[0], t: base.t + c[1], b: base.b + c[1] })
+        const c = cands[this.labelSpot(el, cands.length, (i) => over(at(cands[i])))]
+        busy.push(at(c))
+        const tr = c[0] || c[1] ? Math.round(c[0]) + 'px ' + Math.round(c[1]) + 'px' : ''
+        if (el.style.translate !== tr) el.style.translate = tr
+      }
+      if (!grouped) {
+        for (const it of items.sort((a, b) => b.q.y - a.q.y)) {
+          const mk = lf.cars[it.v.id]; const el = mk && mk.getElement() && mk.getElement().querySelector('.vx-car-lbl')
+          if (!el || el.style.display === 'none') continue
+          const w = el.offsetWidth; const h = el.offsetHeight
+          // default spot (CSS): left 50 px, top 4 px from the 46 px marker box, whose centre is the car
+          const base = { l: it.q.x + 27, r: it.q.x + 27 + w, t: it.q.y - 19, b: it.q.y - 19 + h }
+          pick(el, [[0, 0], [-(w + 54), 0], [0, -(h + 10)], [0, h + 10], [-(w + 54), -(h + 10)], [-(w + 54), h + 10], [-(w / 2 + 27), -(h + 26)], [-(w / 2 + 27), h + 26]], base)
+        }
+      }
+      const db = lf.dist && lf.dist.getElement() && lf.dist.getElement().querySelector('.vx-dist')
+      if (db) {
+        db.style.translate = ''
+        const r0 = db.getBoundingClientRect(); const C = map.getContainer().getBoundingClientRect()
+        const base = { l: r0.left - C.left, r: r0.right - C.left, t: r0.top - C.top, b: r0.bottom - C.top }
+        const w = r0.width; const h = r0.height
+        pick(db, [[0, 0], [0, 2 * h + 12], [-(w / 2 + 30), h], [w / 2 + 30, h], [0, -(h + 8)]], base)
+      }
     }
   }
 }

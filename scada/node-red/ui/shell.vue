@@ -36,7 +36,7 @@
         <div class="sh-title-s">{{ pageName }} · SCADA monitoring</div>
       </div>
       <div class="sh-stats">
-        <span class="vx-badge" :class="'s-' + conn.cls" :title="conn.tip">{{ conn.text }}</span>
+        <span class="vx-badge sh-conn" :class="'s-' + conn.cls" :title="conn.tip"><span class="sh-conn-t">{{ conn.text }}</span></span>
         <button v-if="simOn" class="sh-src src-sim sh-src-btn" :title="modeTip + ' Click to return to live data.'" @click="setSim(false)">
           <v-icon icon="mdi-flask-outline" size="16"></v-icon>SIM<small>browser · click for live</small>
         </button>
@@ -217,6 +217,22 @@ html.v2v-collapsed .sh-collapse { position: static; margin: 0 auto; }
   .sh-title-m { font-size: 15px; }
   .sh-long, .sh-user, .sh-conn-text { display: none; }
   .sh-short { display: inline !important; }
+}
+/* phones: everything in the header stays on screen (no clipped SIM/LIVE badge), 44 px buttons */
+@media (max-width: 600px) {
+  .sh-hdr { padding: 0 10px; gap: 8px; }
+  .sh-stats { gap: 8px; min-width: 0; }
+  .sh-src small { display: none; }
+  .sh-src-btn { min-height: 44px; }
+  .sh-theme { width: 44px; height: 44px; }
+  .sh-burger { min-width: 44px; min-height: 44px; }
+  .sh-title { display: none; }
+  .sh-stats { margin-left: auto; }
+}
+/* very narrow: the connection badge keeps its dot; the text stays for screen readers */
+@media (max-width: 420px) {
+  .sh-conn { padding: 6px; }
+  .sh-conn-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .sh-sos { position: fixed; z-index: 999; top: var(--hdr); left: var(--sbw); right: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 24px; background: var(--crit); color: #fff; font-size: 14px; }
 .sh-user-btn { border: 1px solid transparent; background: none; font: inherit; color: var(--text); cursor: pointer; padding: 4px 8px 4px 4px; border-radius: var(--r, 4px); text-align: left; }

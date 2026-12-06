@@ -74,13 +74,14 @@
         <div class="vx-card-b">
           <div class="vx-map ovx-map">
             <div ref="map" style="position:absolute;inset:0"></div>
-            <div class="vx-map-over" style="right:10px;top:10px">
-              <div v-for="v in vs" :key="'lg' + v.id" class="ovx-lg"><span class="vx-dot" :style="{ background: vColor(v.id) }"></span>{{ vName(v) }}</div>
-              <div class="ovx-lg"><span class="ovx-dash"></span>V2V link</div>
-            </div>
-            <button class="vx-btn sm ovx-fit" @click="mapFit" title="Zoom to show all vehicles"><v-icon icon="mdi-fit-to-screen-outline" size="16"></v-icon>Fit vehicles</button>
+            <button class="vx-btn sm ovx-fit vx-map-btn" :class="{ primary: follow }" :aria-pressed="follow" @click="follow ? (follow = false) : (follow = true, mapFit())" :title="follow ? 'The map keeps all vehicles in view. Click to stop following.' : 'Zoom to all vehicles and keep them in view'"><v-icon :icon="follow ? 'mdi-crosshairs-gps' : 'mdi-fit-to-screen-outline'" size="16"></v-icon>{{ follow ? 'Following' : 'Follow vehicles' }}</button>
             <div v-if="mapErr" class="vx-empty" style="position:absolute;inset:0"><v-icon icon="mdi-map-marker-off" size="34"></v-icon>Map unavailable: {{ mapErr }}</div>
-            <div v-else-if="m && !vs.some((v) => v.gpsValid)" class="vx-map-over" style="left:50px;bottom:10px">{{ vs.length ? 'No vehicle has a GPS fix, so nothing can be placed on the map.' : 'No OBU reporting, so no vehicle is shown.' }}</div>
+            <div v-else-if="m && !vs.some((v) => v.gpsValid)" class="vx-map-over ovx-none" role="status">{{ vs.length ? 'No vehicle has a GPS fix, so nothing can be placed on the map.' : (online ? 'No OBU reporting, so no vehicle is shown.' : 'Gateway offline: no OBU reporting, so no vehicle is shown.') }}</div>
+          </div>
+          <!-- legend under the map: on the small overview map an overlay would hide the vehicles -->
+          <div v-if="vs.length" class="vx-legend ovx-legend">
+            <span v-for="v in vs" :key="'lg' + v.id"><span class="vx-dot" :style="{ background: vColor(v.id) }"></span>{{ vName(v) }}</span>
+            <span><span class="ovx-dash"></span>V2V link</span>
           </div>
         </div>
       </div>
@@ -190,9 +191,10 @@
 <script>
 export default {
   mixins: [V2V_SHARED],
-  data () { return { sent: '' } },
+  // the overview map follows the vehicles until the user pans or zooms it by hand
+  data () { return { sent: '', follow: true } },
   mounted () { this.mapInit(this.$refs.map) },
-  watch: { m () { this.mapUpdate(); if (!this.selId && this.vs.length) this.selId = (this.ownVs[0] || this.vs[0]).id } },
+  watch: { m () { this.mapUpdate(); if (this.follow) this.mapFollowStep(); if (!this.selId && this.vs.length) this.selId = (this.ownVs[0] || this.vs[0]).id } },
   computed: {
     gw () { return this.m && this.m.gateway },
     link () { return this.m && this.m.link },
@@ -242,11 +244,15 @@ export default {
 
 <style>
 .ovx-mapcard { display: flex; flex-direction: column; }
-.ovx-mapcard .vx-card-b { flex: 1; }
-.ovx-map { height: 100%; min-height: 420px; }
-.ovx-fit { position: absolute; z-index: 500; right: 10px; bottom: 24px; background: var(--panel); }
-.ovx-lg { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-weight: 600; }
-.ovx-dash { width: 18px; border-top: 3px dashed #8ab4f8; }
+.ovx-mapcard .vx-card-b { flex: 1; display: flex; flex-direction: column; }
+.ovx-map { flex: 1; min-height: 420px; }
+.ovx-fit { position: absolute; z-index: 500; right: 10px; bottom: 24px; }
+.ovx-fit:not(.primary) { background: var(--panel); }
+@media (pointer: coarse), (max-width: 760px) { .ovx-fit { min-height: 44px; } }
+.ovx-legend { margin-top: 10px; gap: 6px 16px; }
+.ovx-legend > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ovx-dash { display: inline-block; width: 18px; border-top: 3px dashed #8ab4f8; }
+.ovx-none { left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(340px, calc(100% - 40px)); text-align: center; font-size: 13.5px; padding: 12px 16px; }
 .ovx-sens { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .ovx-events { max-height: 430px; overflow: auto; }
 .ovx-sf { display: flex; gap: 18px; align-items: center; }
