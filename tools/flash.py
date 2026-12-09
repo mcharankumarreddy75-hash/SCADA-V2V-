@@ -13,6 +13,8 @@ Options:
     --log           LOG_MODE=1: 20 Hz CSV log (a_long, a_total, az_hp, roll, pitch, speed, level, TTC) for threshold tuning
     --compile-only  build only, do not upload
     --port PORT     upload port (not needed for SWD upload; passed through if given)
+    --uart PORT     upload through an FTDI/USB-TTL adapter on PORT (e.g. COM6) with the STM32 serial
+                    bootloader (stm32loader) instead of SWD. Needs BOOT0 = 1 and a reset first (docs/HARDWARE_SETUP.md).
 
 Build output goes to build/obu<N>/. The options are passed with
 --build-property build.extra_flags=..., which is empty in the STM32duino 3.1.0 GenF1
@@ -28,16 +30,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FW_DIR = "firmware/v2v_obu"
 FQBN_FILE = ROOT / "tools" / "fqbn.txt"
-ARDUINO_CLI_FALLBACK = "C:/Program Files/Arduino CLI/arduino-cli.exe"
+ARDUINO_CLI_FALLBACKS = [
+    "C:/Program Files/Arduino CLI/arduino-cli.exe",
+    "C:/Program Files/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe",
+]
 
 
 def find_arduino_cli():
     found = shutil.which("arduino-cli")
     if found:
         return found
-    if os.path.exists(ARDUINO_CLI_FALLBACK):
-        return ARDUINO_CLI_FALLBACK
-    sys.exit("arduino-cli not found on PATH or at " + ARDUINO_CLI_FALLBACK)
+    for path in ARDUINO_CLI_FALLBACKS:
+        if os.path.exists(path):
+            return path
+    sys.exit("arduino-cli not found on PATH or at " + ", ".join(ARDUINO_CLI_FALLBACKS))
 
 
 def build_extra_flags(args):
@@ -64,6 +70,7 @@ def main():
     p.add_argument("--log", action="store_true", help="LOG_MODE=1: 20 Hz CSV data log for threshold tuning (S13.3)")
     p.add_argument("--compile-only", action="store_true", help="compile, do not upload")
     p.add_argument("--port", help="upload port (optional)")
+    p.add_argument("--uart", metavar="PORT", help="upload via FTDI/USB-TTL serial bootloader on PORT (BOOT0=1)")
     args = p.parse_args()
 
     if not 1 <= args.id <= 254:
@@ -81,6 +88,11 @@ def main():
         return rc
     if args.compile_only:
         return 0
+
+    if args.uart:
+        binfile = ROOT / build_path / "v2v_obu.ino.bin"
+        return run([sys.executable, "-m", "stm32loader", "-p", args.uart, "-b", "115200",
+                    "-e", "-w", "-v", "-a", "0x08000000", str(binfile)])
 
     upload = [cli, "upload", "--fqbn", fqbn, "--input-dir", build_path]
     if args.port:

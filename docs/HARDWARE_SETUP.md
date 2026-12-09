@@ -421,6 +421,30 @@ Still needed:
 2. Plug in the ST-Link. Windows should show it in Device Manager (under "Universal Serial Bus devices"). If it
    doesn't, install the ST-Link driver from st.com.
 
+### Flashing with an FTDI adapter instead of the ST-Link
+
+The FTDI driver is already installed (FT232, shows as a COM port, `COM6` on 2026-12-09). `stm32loader`
+(in `tools/.venv`, pinned in `tools/requirements.txt`) programs the Blue Pill through the STM32 serial
+bootloader, so STM32CubeProgrammer and the ST-Link are not needed.
+
+Wiring (3.3 V logic; set the adapter to 3.3 V):
+
+| FTDI | Blue Pill |
+|---|---|
+| TXD | **A10** (USART1 RX) |
+| RXD | **A9** (USART1 TX) |
+| GND | GND |
+| VCC | leave out if the board has its own power; else 3V3 |
+
+Flash steps, for each board:
+
+1. Move the **BOOT0** jumper to **1** (BOOT1 stays 0). Press **RESET**.
+2. `tools/.venv/Scripts/python.exe tools/flash.py --id 1 --uart COM6` (add `--sim` / `--gateway` as needed).
+3. Move BOOT0 back to **0**. Press **RESET**. The firmware runs.
+
+PA9/PA10 are the same pins as the optional debug adapter (section J), so do not leave a debug adapter and the flasher
+connected at once.
+
 Check the tools from the project root (Git Bash):
 
 ```bash
