@@ -9,7 +9,7 @@ Record answers here. Claude Code reads this at the start of every session.
 | 3 | Max SX1281 chip power before PA; peak TX current | | ⏳ check datasheet (RF_CHIP_POWER_DBM stays 0 until then) |
 | 4 | Antenna connector type; antennas included? | | ⏳ check module |
 | 5 | TP4056 with protection (OUT+/OUT−)? | | ⏳ check module |
-| 6 | Blue Pill genuine/clone; **flash size**; R10 value | Firmware needs >64 KB. tools/fqbn.txt set to BLUEPILL_F103CB (128 KB) on 2026-11-25 | ⚠️ MUST VERIFY: `STM32_Programmer_CLI -c port=SWD` → check "Flash size". If only 64 KB, tell Claude Code (fallback: opt=oslto + feature trimming) |
+| 6 | Blue Pill genuine/clone; **flash size**; R10 value | Firmware needs >64 KB. tools/fqbn.txt set to BLUEPILL_F103CB (128 KB) on 2026-11-25 | ✅ Verified 2026-12-09 via UART bootloader (stm32loader): Chip ID 0x410, **Flash size 128 kiB**, UID 3FA0-0476-03000A24-0D0A07E2 |
 | 7 | RadioLib begin() order + CR convention | RadioLib 8.0.0: `begin(const ConfigLoRa_t&)` (freq/bw in Hz); codingRate 5 = 4/5; IRQ setter `setDio1Action`; `setRfSwitchPins(rxEn, txEn)`; `getTimeOnAir()` in µs; CRC error = `RADIOLIB_ERR_CRC_MISMATCH` | ✅ checked in source (Phase 2/4) |
 | 8 | Neo-6M accepts 5 V on VCC | | ⏳ check module/seller page |
 
