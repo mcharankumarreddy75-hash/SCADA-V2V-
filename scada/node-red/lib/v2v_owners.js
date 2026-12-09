@@ -18,11 +18,20 @@ const OBU_IDS = [1, 2];                         // hardware units that exist (OB
 const SESSION_MS = 12 * 60 * 60 * 1000;         // login lifetime
 const COOKIE = 'v2v_session';
 const SOS_RECENT_MS = 30 * 60 * 1000;           // owner banner shows SOS messages from the last 30 min
+const RELATIONS = ['Mother', 'Father', 'Spouse', 'Son', 'Daughter', 'Brother', 'Sister', 'Relative', 'Friend', 'Other'];
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const ADDRESS_MAX = 200;
+const MEDICAL_MAX = 200;
+const MIN_AGE_Y = 16;                            // youngest licence holder (gearless two-wheeler)
+// Optional profile columns added after the first release: created on old databases at start-up.
+const EXTRA_COLS = ['family1_name', 'family1_rel', 'family2_name', 'family2_rel', 'email', 'dob', 'blood_group', 'licence', 'address', 'medical'];
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS owners (
   id INTEGER PRIMARY KEY AUTOINCREMENT, created_ts INTEGER NOT NULL,
   name TEXT NOT NULL, mobile TEXT NOT NULL UNIQUE, vehicle TEXT NOT NULL UNIQUE, obu_id INTEGER NOT NULL UNIQUE,
-  family1 TEXT NOT NULL, family2 TEXT, pw_salt TEXT NOT NULL, pw_hash TEXT NOT NULL);
+  family1 TEXT NOT NULL, family2 TEXT, pw_salt TEXT NOT NULL, pw_hash TEXT NOT NULL,
+  family1_name TEXT, family1_rel TEXT, family2_name TEXT, family2_rel TEXT,
+  email TEXT, dob TEXT, blood_group TEXT, licence TEXT, address TEXT, medical TEXT);
 CREATE TABLE IF NOT EXISTS sos_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, owner_id INTEGER, obu_id INTEGER NOT NULL,
   owner_name TEXT, vehicle TEXT, alert_type TEXT NOT NULL, lat REAL, lon REAL, maps_url TEXT,
@@ -40,7 +49,16 @@ function db () {
         const d = new sqlite3.Database(file, (err) => {
             if (err) return reject(err);
             d.configure('busyTimeout', 3000);
-            d.exec(SCHEMA, (e) => (e ? reject(e) : resolve(d)));
+            d.exec(SCHEMA, (e) => {
+                if (e) return reject(e);
+                d.all('PRAGMA table_info(owners)', [], (e2, cols) => {
+                    if (e2) return reject(e2);
+                    const have = new Set(cols.map((c) => c.name));
+                    const add = EXTRA_COLS.filter((c) => !have.has(c)).map((c) => 'ALTER TABLE owners ADD COLUMN ' + c + ' TEXT;').join('\n');
+                    if (!add) return resolve(d);
+                    d.exec(add, (e3) => (e3 ? reject(e3) : resolve(d)));
+                });
+            });
         });
     });
     dbP.catch(() => { dbP = null; });
@@ -71,6 +89,38 @@ function normVehicle (s) {
 function normName (s) {
     const n = String(s || '').replace(/\s+/g, ' ').trim();
     return n.length >= 2 && n.length <= 60 && /^[\p{L} .'-]+$/u.test(n) ? n : null;
+}
+// Optional fields: '' (cleared) is valid; null means invalid.
+const normRelation = (s) => { const r = String(s || '').trim(); return !r ? '' : (RELATIONS.find((x) => x.toLowerCase() === r.toLowerCase()) || null); };
+const normBlood = (s) => { const b = String(s || '').toUpperCase().replace(/\s/g, ''); return !b ? '' : (BLOOD_GROUPS.includes(b) ? b : null); };
+function normEmail (s) {
+    const e = String(s || '').trim().toLowerCase();
+    if (!e) return '';
+    return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[a-z0-9-]{2,}$/.test(e) ? e : null;
+}
+// Date of birth "YYYY-MM-DD": a real date, age MIN_AGE_Y to 110 years at nowMs (local date of the SCADA PC).
+function normDob (s, nowMs) {
+    const d = String(s || '').trim();
+    if (!d) return '';
+    const m = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (t.getUTCFullYear() !== +m[1] || t.getUTCMonth() !== +m[2] - 1 || t.getUTCDate() !== +m[3]) return null;
+    const now = new Date(nowMs === undefined ? Date.now() : nowMs);
+    let age = now.getFullYear() - t.getUTCFullYear();
+    if (now.getMonth() < t.getUTCMonth() || (now.getMonth() === t.getUTCMonth() && now.getDate() < t.getUTCDate())) age -= 1;
+    return age >= MIN_AGE_Y && age <= 110 ? d : null;
+}
+// Indian driving licence: state code, RTO code, then the year and serial (e.g. KA01 20110012345). Stored compact.
+function normLicence (s) {
+    const c = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!c) return '';
+    return /^[A-Z]{2}\d{2}[A-Z0-9]{7,12}$/.test(c) ? c : null;
+}
+// Free text (address, medical notes): one line per paragraph, no control characters, length-limited.
+function normText (s, max) {
+    const t = String(s || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return t.length <= max ? t : null;
 }
 
 // ------------------------------------------------------------------ passwords
@@ -135,7 +185,13 @@ async function plates () {
     return out;
 }
 function profile (o) {
-    return { name: o.name, mobile: o.mobile, vehicle: o.vehicle, obuId: o.obu_id, family1: o.family1, family2: o.family2 || null, createdTs: o.created_ts };
+    return {
+        name: o.name, mobile: o.mobile, vehicle: o.vehicle, obuId: o.obu_id, createdTs: o.created_ts,
+        family1: o.family1, family1Name: o.family1_name || '', family1Rel: o.family1_rel || '',
+        family2: o.family2 || null, family2Name: o.family2_name || '', family2Rel: o.family2_rel || '',
+        email: o.email || '', dob: o.dob || '', bloodGroup: o.blood_group || '', licence: o.licence || '',
+        address: o.address || '', medical: o.medical || ''
+    };
 }
 // Logged-in owner for a request, or a 401 already sent.
 async function ownerOf (req, res) {
@@ -250,20 +306,67 @@ api.get('/me', async (req, res) => {
 });
 
 // ---------- profile & settings (owner only)
+// Partial update: only the fields present in the body change. family2 = '' removes contact 2.
 api.post('/profile', needJson, async (req, res) => {
     try {
         const me = await ownerOf(req, res); if (!me) return;
         const b = req.body || {};
-        const name = normName(b.name);
-        const family1 = normMobile(b.family1);
-        const family2 = b.family2 ? normMobile(b.family2) : null;
-        if (!name) return bad(res, 400, 'Enter your full name (letters only, 2–60 characters).', 'name');
-        if (!family1) return bad(res, 400, 'Enter a valid 10-digit family emergency number.', 'family1');
-        if (b.family2 && !family2) return bad(res, 400, 'Family number 2 is not a valid 10-digit mobile number.', 'family2');
-        if (family1 === me.o.mobile || family2 === me.o.mobile) return bad(res, 400, 'A family number must be different from your own number.', family1 === me.o.mobile ? 'family1' : 'family2');
-        if (family2 && family2 === family1) return bad(res, 400, 'Family number 2 is the same as number 1.', 'family2');
-        await run('UPDATE owners SET name = ?, family1 = ?, family2 = ? WHERE id = ?', [name, family1, family2, me.o.id]);
-        res.json({ ok: true, profile: profile(await ownerById(me.o.id)) });
+        const o = me.o;
+        const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+        const set = {};
+        if (has('name')) {
+            set.name = normName(b.name);
+            if (!set.name) return bad(res, 400, 'Enter your full name (letters only, 2–60 characters).', 'name');
+        }
+        if (has('family1')) {
+            set.family1 = normMobile(b.family1);
+            if (!set.family1) return bad(res, 400, 'Enter a valid 10-digit family emergency number.', 'family1');
+        }
+        if (has('family2')) {
+            set.family2 = b.family2 ? normMobile(b.family2) : null;
+            if (b.family2 && !set.family2) return bad(res, 400, 'Family number 2 is not a valid 10-digit mobile number.', 'family2');
+        }
+        for (const i of [1, 2]) {
+            const nk = 'family' + i + 'Name';
+            const rk = 'family' + i + 'Rel';
+            if (has(nk)) {
+                const raw = String(b[nk] || '').trim();
+                set['family' + i + '_name'] = raw ? normName(raw) : '';
+                if (set['family' + i + '_name'] === null) return bad(res, 400, 'Contact name: letters only, 2–60 characters.', nk);
+            }
+            if (has(rk)) {
+                set['family' + i + '_rel'] = normRelation(b[rk]);
+                if (set['family' + i + '_rel'] === null) return bad(res, 400, 'Choose a relation from the list.', rk);
+            }
+        }
+        const opt = [
+            ['email', 'email', normEmail, 'Enter a valid email address, for example name@example.com.'],
+            ['dob', 'dob', (v) => normDob(v), 'Enter a real date of birth (age ' + MIN_AGE_Y + ' or more).'],
+            ['bloodGroup', 'blood_group', normBlood, 'Choose a blood group from the list.'],
+            ['licence', 'licence', normLicence, 'Enter a driving licence number like KA01 20110012345.'],
+            ['address', 'address', (v) => normText(v, ADDRESS_MAX), 'Address is too long (at most ' + ADDRESS_MAX + ' characters).'],
+            ['medical', 'medical', (v) => normText(v, MEDICAL_MAX), 'Medical notes are too long (at most ' + MEDICAL_MAX + ' characters).']
+        ];
+        for (const [k, col, fn, msg] of opt) {
+            if (!has(k)) continue;
+            set[col] = fn(b[k]);
+            if (set[col] === null) return bad(res, 400, msg, k);
+        }
+        // checks on the resulting contacts
+        const f1 = 'family1' in set ? set.family1 : o.family1;
+        const f2 = 'family2' in set ? set.family2 : o.family2;
+        if (f1 === o.mobile || f2 === o.mobile) return bad(res, 400, 'A family number must be different from your own number.', f1 === o.mobile ? 'family1' : 'family2');
+        if (f2 && f2 === f1) return bad(res, 400, 'Family number 2 is the same as number 1.', 'family2');
+        if (!f2) {                                        // no contact 2: no name/relation either
+            if (set.family2_name || set.family2_rel) return bad(res, 400, 'Enter a mobile number for contact 2, or remove the contact.', 'family2');
+            set.family2 = null; set.family2_name = ''; set.family2_rel = '';
+        }
+        const cols = Object.keys(set);
+        if (cols.length) {
+            await run('UPDATE owners SET ' + cols.map((c) => c + ' = ?').join(', ') + ' WHERE id = ?',
+                cols.map((c) => (set[c] === '' ? null : set[c])).concat([o.id]));
+        }
+        res.json({ ok: true, profile: profile(await ownerById(o.id)) });
     } catch (e) { bad(res, 500, 'Could not save: ' + e.message); }
 });
 
@@ -361,4 +464,8 @@ function ioGate (socket, next) {
     next(err);
 }
 
-module.exports = { middleware, ioGate, dispatchSos, SCHEMA, normMobile, normVehicle, normName, _sessions: sessions };
+module.exports = {
+    middleware, ioGate, dispatchSos, SCHEMA, RELATIONS, BLOOD_GROUPS,
+    normMobile, normVehicle, normName, normRelation, normBlood, normEmail, normDob, normLicence, normText,
+    _sessions: sessions
+};

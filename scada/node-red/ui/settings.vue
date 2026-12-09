@@ -17,26 +17,72 @@
 
       <h2 class="stx-sec">Account</h2>
       <div class="vx-grid">
-        <!-- personal details + contacts -->
-        <form class="vx-card c6" @submit.prevent="saveProfile" novalidate>
-          <div class="vx-card-h"><v-icon icon="mdi-account-outline"></v-icon>Personal details &amp; emergency contacts</div>
+        <!-- personal details -->
+        <form class="vx-card c6" @submit.prevent="saveDetails" novalidate>
+          <div class="vx-card-h"><v-icon icon="mdi-account-outline"></v-icon>Personal details</div>
           <div class="vx-card-b">
             <div class="pfx-f"><label for="pfName">Full name</label>
-              <input id="pfName" v-model="f.name" class="vx-input" autocomplete="name" maxlength="60" :aria-invalid="err.field === 'name'"></div>
-            <div class="pfx-f"><label for="pfMobile">Mobile number <small>· login ID, cannot be changed</small></label>
-              <input id="pfMobile" :value="'+91 ' + me.mobile" class="vx-input" readonly></div>
-            <div class="pfx-sub">Family emergency numbers</div>
-            <p class="pfx-hint">On a crash or rollover of your vehicle, these numbers get an in-app SOS message with your location (Family SOS inbox on the start page). No SMS is sent.</p>
+              <input id="pfName" name="name" v-model="f.name" class="vx-input" autocomplete="name" maxlength="60" v-bind="fa('details', 'name')"></div>
             <div class="pfx-two">
-              <div class="pfx-f"><label for="pfF1">Family number 1</label>
-                <input id="pfF1" v-model="f.family1" class="vx-input" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" :aria-invalid="err.field === 'family1'"></div>
-              <div class="pfx-f"><label for="pfF2">Family number 2 <small>· optional</small></label>
-                <input id="pfF2" v-model="f.family2" class="vx-input" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" :aria-invalid="err.field === 'family2'"></div>
+              <div class="pfx-f"><label for="pfMobile">Mobile number <small>· login ID</small></label>
+                <input id="pfMobile" :value="'+91 ' + me.mobile" class="vx-input" readonly aria-describedby="pfMobileHint"></div>
+              <div class="pfx-f"><label for="pfEmail">Email <small>· optional</small></label>
+                <input id="pfEmail" name="email" v-model="f.email" class="vx-input" type="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="name@example.com…" v-bind="fa('details', 'email')"></div>
             </div>
-            <p v-if="err.form === 'profile'" class="pfx-err" role="alert">{{ err.text }}</p>
-            <p v-if="done === 'profile'" class="pfx-ok" role="status">Saved.</p>
-            <div class="pfx-act"><button type="submit" class="vx-btn primary" :disabled="busy === 'profile' || !profileChanged">{{ busy === 'profile' ? 'Saving…' : 'Save changes' }}</button>
-              <button type="button" class="vx-btn" :disabled="!profileChanged" @click="resetForm">Cancel</button></div>
+            <p id="pfMobileHint" class="pfx-hint" style="margin-top:-8px">The mobile number is your login ID and cannot be changed here.</p>
+            <div class="pfx-two">
+              <div class="pfx-f"><label for="pfDob">Date of birth <small>· optional</small></label>
+                <input id="pfDob" name="dob" v-model="f.dob" class="vx-input" type="date" autocomplete="bday" :max="dobMax" min="1916-01-01" v-bind="fa('details', 'dob')"></div>
+              <div class="pfx-f"><label for="pfLic">Driving licence no. <small>· optional</small></label>
+                <input id="pfLic" name="licence" v-model="f.licence" class="vx-input" autocomplete="off" maxlength="20" spellcheck="false" placeholder="KA01 20110012345…" style="text-transform:uppercase" v-bind="fa('details', 'licence')"></div>
+            </div>
+            <div class="pfx-f"><label for="pfAddr">Address <small>· optional</small></label>
+              <textarea id="pfAddr" name="address" v-model="f.address" class="vx-input" rows="2" autocomplete="street-address" :maxlength="ADDR_MAX" v-bind="fa('details', 'address')"></textarea>
+              <div class="pfx-count vx-num" aria-hidden="true">{{ f.address.length }}/{{ ADDR_MAX }}</div></div>
+            <p v-if="err.form === 'details'" id="errDetails" class="pfx-err" role="alert">{{ err.text }}</p>
+            <p v-if="done === 'details'" class="pfx-ok" role="status">Personal details saved.</p>
+            <div class="pfx-act"><button type="submit" class="vx-btn primary" :disabled="busy === 'details' || !detailsChanged">{{ busy === 'details' ? 'Saving…' : 'Save details' }}</button>
+              <button type="button" class="vx-btn" :disabled="!detailsChanged" @click="resetDetails">Cancel</button></div>
+          </div>
+        </form>
+
+        <!-- emergency contacts + medical -->
+        <form class="vx-card c6" @submit.prevent="saveContacts" novalidate>
+          <div class="vx-card-h"><v-icon icon="mdi-account-heart-outline"></v-icon>Emergency contacts</div>
+          <div class="vx-card-b">
+            <p class="pfx-hint" style="margin-top:0">On a crash or rollover of your vehicle, these numbers get an in-app SOS message with your location (Family SOS inbox on the start page). No SMS is sent.</p>
+            <fieldset v-for="i in [1, 2]" :key="i" class="pfx-contact">
+              <legend>Contact {{ i }} <small v-if="i === 1">· required</small><small v-else>· optional</small>
+                <button v-if="i === 2 && c.family2" type="button" class="vx-link pfx-rm" @click="clearContact2">Remove</button></legend>
+              <div class="pfx-three">
+                <div class="pfx-f"><label :for="'cN' + i">Name</label>
+                  <input :id="'cN' + i" :name="'family' + i + 'Name'" v-model="c['family' + i + 'Name']" class="vx-input" autocomplete="off" maxlength="60" placeholder="e.g. Lakshmi…" v-bind="fa('contacts', 'family' + i + 'Name')"></div>
+                <div class="pfx-f"><label :for="'cR' + i">Relation</label>
+                  <select :id="'cR' + i" :name="'family' + i + 'Rel'" v-model="c['family' + i + 'Rel']" class="vx-select" v-bind="fa('contacts', 'family' + i + 'Rel')">
+                    <option value="">Choose…</option>
+                    <option v-for="r in RELATIONS" :key="r" :value="r">{{ r }}</option>
+                  </select></div>
+                <div class="pfx-f"><label :for="'cM' + i">Mobile number</label>
+                  <div class="pfx-pre"><span aria-hidden="true">+91</span>
+                    <input :id="'cM' + i" :name="'family' + i" v-model="c['family' + i]" class="vx-input" type="tel" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="98765 43210…" v-bind="fa('contacts', 'family' + i)"></div></div>
+              </div>
+            </fieldset>
+            <div class="pfx-sub">Medical information</div>
+            <p class="pfx-hint">Helps responders after an accident. Stored on the SCADA server with your account.</p>
+            <div class="pfx-two pfx-med">
+              <div class="pfx-f"><label for="cBlood">Blood group</label>
+                <select id="cBlood" name="bloodGroup" v-model="c.bloodGroup" class="vx-select" v-bind="fa('contacts', 'bloodGroup')">
+                  <option value="">Not set</option>
+                  <option v-for="g in BLOOD_GROUPS" :key="g" :value="g">{{ g }}</option>
+                </select></div>
+              <div class="pfx-f"><label for="cMed">Allergies, conditions, medicines <small>· optional</small></label>
+                <textarea id="cMed" name="medical" v-model="c.medical" class="vx-input" rows="2" autocomplete="off" :maxlength="MED_MAX" placeholder="e.g. Diabetic; allergic to penicillin…" v-bind="fa('contacts', 'medical')"></textarea>
+                <div class="pfx-count vx-num" aria-hidden="true">{{ c.medical.length }}/{{ MED_MAX }}</div></div>
+            </div>
+            <p v-if="err.form === 'contacts'" id="errContacts" class="pfx-err" role="alert">{{ err.text }}</p>
+            <p v-if="done === 'contacts'" class="pfx-ok" role="status">Emergency contacts saved.</p>
+            <div class="pfx-act"><button type="submit" class="vx-btn primary" :disabled="busy === 'contacts' || !contactsChanged">{{ busy === 'contacts' ? 'Saving…' : 'Save contacts' }}</button>
+              <button type="button" class="vx-btn" :disabled="!contactsChanged" @click="resetContacts">Cancel</button></div>
           </div>
         </form>
 
@@ -62,22 +108,26 @@
           <div class="vx-card-b">
             <input type="text" autocomplete="username" :value="me.mobile" hidden aria-hidden="true">
             <div class="pfx-f"><label for="pwCur">Current password</label>
-              <input id="pwCur" v-model="pw.current" class="vx-input" type="password" autocomplete="current-password" :aria-invalid="err.field === 'current'"></div>
+              <input id="pwCur" name="current" v-model="pw.current" class="vx-input" :type="showPw ? 'text' : 'password'" autocomplete="current-password" v-bind="fa('password', 'current')"></div>
             <div class="pfx-two">
               <div class="pfx-f"><label for="pwNew">New password</label>
-                <input id="pwNew" v-model="pw.next" class="vx-input" type="password" autocomplete="new-password" :aria-invalid="err.field === 'next'"></div>
+                <input id="pwNew" name="next" v-model="pw.next" class="vx-input" :type="showPw ? 'text' : 'password'" autocomplete="new-password" aria-describedby="pwHint" v-bind="fa('password', 'next')"></div>
               <div class="pfx-f"><label for="pwRep">Repeat new password</label>
-                <input id="pwRep" v-model="pw.repeat" class="vx-input" type="password" autocomplete="new-password" :aria-invalid="err.field === 'repeat'"></div>
+                <input id="pwRep" name="repeat" v-model="pw.repeat" class="vx-input" :type="showPw ? 'text' : 'password'" autocomplete="new-password" v-bind="fa('password', 'repeat')"></div>
             </div>
-            <p class="pfx-hint">At least 8 characters. Your other devices will be signed out.</p>
-            <p v-if="err.form === 'password'" class="pfx-err" role="alert">{{ err.text }}</p>
+            <div class="pfx-pwrow">
+              <p id="pwHint" class="pfx-hint" style="margin:0">At least 8 characters. Your other devices will be signed out.</p>
+              <label class="pfx-chk"><input type="checkbox" v-model="showPw"> Show passwords</label>
+            </div>
+            <div v-if="pw.next" class="pfx-meter" :data-s="pwStrength.level" aria-live="polite"><span class="pfx-meter-bar"><i></i></span>{{ pwStrength.label }}</div>
+            <p v-if="err.form === 'password'" id="errPassword" class="pfx-err" role="alert">{{ err.text }}</p>
             <p v-if="done === 'password'" class="pfx-ok" role="status">Password changed.</p>
             <div class="pfx-act"><button type="submit" class="vx-btn primary" :disabled="busy === 'password'">{{ busy === 'password' ? 'Saving…' : 'Change password' }}</button></div>
           </div>
         </form>
 
         <!-- SOS history -->
-        <div class="vx-card c6">
+        <div class="vx-card c12">
           <div class="vx-card-h"><v-icon icon="mdi-alarm-light-outline"></v-icon>Family SOS messages sent <div class="vx-right"><button class="vx-link" @click="loadSos">Refresh</button></div></div>
           <div class="vx-card-b">
             <div v-if="sos === null" class="vx-faint">Loading…</div>
@@ -87,7 +137,7 @@
               <tbody><tr v-for="(x, i) in sos" :key="i">
                 <td class="vx-num">{{ when(x.ts) }}</td>
                 <td><span class="vx-badge s-crit">{{ x.alertType === 'ROLLOVER' ? 'Rollover' : 'Crash' }}</span></td>
-                <td class="vx-num">{{ mask(x.recipient) }}</td>
+                <td class="vx-num">{{ contactLabel(x.recipient) }}</td>
                 <td>{{ x.read ? 'Seen' : 'Not seen yet' }}<a v-if="x.mapsUrl" :href="x.mapsUrl" target="_blank" rel="noopener noreferrer" style="margin-left:8px">map</a></td>
               </tr></tbody>
             </table>
@@ -109,11 +159,11 @@
               <form v-if="delOpen" class="pfx-del" @submit.prevent="deleteAccount" novalidate>
                 <label for="delPw">Enter your password to confirm</label>
                 <div class="pfx-act" style="margin-top:6px">
-                  <input id="delPw" v-model="delPw" class="vx-input" type="password" autocomplete="current-password" style="flex:1" :aria-invalid="err.field === 'password'">
+                  <input id="delPw" v-model="delPw" class="vx-input" type="password" autocomplete="current-password" style="flex:1" v-bind="fa('del', 'password')">
                   <button type="submit" class="vx-btn danger" :disabled="!delPw || busy === 'del'">{{ busy === 'del' ? 'Deleting…' : 'Delete account' }}</button>
                   <button type="button" class="vx-btn" @click="delOpen = false; delPw = ''">Cancel</button>
                 </div>
-                <p v-if="err.form === 'del'" class="pfx-err" role="alert">{{ err.text }}</p>
+                <p v-if="err.form === 'del'" id="errDel" class="pfx-err" role="alert">{{ err.text }}</p>
               </form>
             </div>
           </div>
@@ -181,7 +231,12 @@ export default {
     return {
       cfg: V2V_CONFIG,
       pref: { theme: 'light', collapsed: false, popups: true, sound: false, map: 'Satellite', driver: 2 },
-      f: { name: '', family1: '', family2: '' },
+      RELATIONS: ['Mother', 'Father', 'Spouse', 'Son', 'Daughter', 'Brother', 'Sister', 'Relative', 'Friend', 'Other'],
+      BLOOD_GROUPS: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+      ADDR_MAX: 200, MED_MAX: 200, MIN_AGE_Y: 16,
+      f: { name: '', email: '', dob: '', licence: '', address: '' },
+      c: { family1: '', family1Name: '', family1Rel: '', family2: '', family2Name: '', family2Rel: '', bloodGroup: '', medical: '' },
+      showPw: false,
       pw: { current: '', next: '', repeat: '' },
       err: { form: '', field: '', text: '' },
       busy: '', done: '', sos: null, delOpen: false, delPw: ''
@@ -191,13 +246,17 @@ export default {
     this.readPrefs()
     this.$_pf = () => this.readPrefs()
     window.addEventListener('v2v-prefs', this.$_pf)
+    this.$_bu = (e) => { if (this.detailsChanged || this.contactsChanged) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', this.$_bu)
     if (this.me) this.resetForm()
     if (this.isOwner) this.loadSos()
   },
-  unmounted () { window.removeEventListener('v2v-prefs', this.$_pf) },
+  unmounted () { window.removeEventListener('v2v-prefs', this.$_pf); window.removeEventListener('beforeunload', this.$_bu) },
   watch: {
     me (v, old) {
-      if (v && (!old || old.role !== 'owner' || old.mobile !== v.mobile || !this.profileChanged)) this.resetForm()
+      const fresh = !old || old.role !== 'owner' || old.mobile !== v.mobile
+      if (v && (fresh || !this.detailsChanged)) this.resetDetails()
+      if (v && (fresh || !this.contactsChanged)) this.resetContacts()
       if (v && v.role === 'owner' && this.sos === null) this.loadSos()
     }
   },
@@ -217,9 +276,32 @@ export default {
     mineOnline () { return !!(this.mine && this.mine.online && this.online) },
     initials () { return this.me ? this.me.name.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('') : '' },
     since () { return this.me && this.me.createdTs ? new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(this.me.createdTs)) : '—' },
-    profileChanged () {
+    detailsChanged () {
       if (!this.isOwner) return false
-      return this.f.name.trim() !== this.me.name || this.digits(this.f.family1) !== this.me.family1 || this.digits(this.f.family2) !== (this.me.family2 || '')
+      const m = this.me, f = this.f
+      return f.name.trim() !== m.name || f.email.trim().toLowerCase() !== (m.email || '') || f.dob !== (m.dob || '') ||
+        f.licence.toUpperCase().replace(/[^A-Z0-9]/g, '') !== (m.licence || '') || f.address.trim() !== (m.address || '')
+    },
+    contactsChanged () {
+      if (!this.isOwner) return false
+      const m = this.me, c = this.c
+      return this.digits(c.family1) !== m.family1 || this.digits(c.family2) !== (m.family2 || '') ||
+        c.family1Name.trim() !== (m.family1Name || '') || c.family1Rel !== (m.family1Rel || '') ||
+        c.family2Name.trim() !== (m.family2Name || '') || c.family2Rel !== (m.family2Rel || '') ||
+        c.bloodGroup !== (m.bloodGroup || '') || c.medical.trim() !== (m.medical || '')
+    },
+    // latest date of birth allowed (MIN_AGE_Y years ago), for the date picker
+    dobMax () { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return (d.getFullYear() - this.MIN_AGE_Y) + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) },
+    pwStrength () {
+      const p = this.pw.next
+      let n = 0
+      if (p.length >= 8) n++
+      if (p.length >= 12) n++
+      if (/[a-z]/.test(p) && /[A-Z]/.test(p)) n++
+      if (/\d/.test(p)) n++
+      if (/[^A-Za-z0-9]/.test(p)) n++
+      if (p.length < 8) return { level: 0, label: 'Too short' }
+      return n <= 2 ? { level: 1, label: 'Weak' } : n <= 3 ? { level: 2, label: 'Fair' } : { level: 3, label: 'Strong' }
     }
   },
   methods: {
@@ -242,10 +324,41 @@ export default {
     },
     // ---- account (owner API in lib/v2v_owners.js)
     digits (s) { const d = String(s || '').replace(/\D/g, ''); return d.length > 10 ? d.slice(-10) : d },
-    resetForm () { if (this.isOwner) this.f = { name: this.me.name, family1: this.me.family1, family2: this.me.family2 || '' } },
+    resetForm () { this.resetDetails(); this.resetContacts() },
+    resetDetails () {
+      if (!this.isOwner) return
+      const m = this.me
+      this.f = { name: m.name, email: m.email || '', dob: m.dob || '', licence: this.fmtLicence(m.licence), address: m.address || '' }
+    },
+    resetContacts () {
+      if (!this.isOwner) return
+      const m = this.me
+      this.c = { family1: m.family1, family1Name: m.family1Name || '', family1Rel: m.family1Rel || '',
+        family2: m.family2 || '', family2Name: m.family2Name || '', family2Rel: m.family2Rel || '',
+        bloodGroup: m.bloodGroup || '', medical: m.medical || '' }
+    },
+    clearContact2 () { this.c.family2 = ''; this.c.family2Name = ''; this.c.family2Rel = '' },
+    fmtLicence (l) { return l ? String(l).replace(/^([A-Z]{2}\d{2})/, '$1 ') : '' },
+    // aria attributes for a field: invalid + pointing at the form's error message
+    fa (form, field) {
+      const bad = this.err.form === form && this.err.field === field
+      const id = { details: 'errDetails', contacts: 'errContacts', password: 'errPassword', del: 'errDel' }[form]
+      return { 'aria-invalid': bad ? 'true' : null, 'aria-errormessage': bad ? id : null }
+    },
+    // SOS table: "Lakshmi (Mother)" for a known contact, else the masked number
+    contactLabel (num) {
+      const m = this.me || {}
+      for (const i of [1, 2]) {
+        if (m['family' + i] === num && m['family' + i + 'Name']) return m['family' + i + 'Name'] + (m['family' + i + 'Rel'] ? ' (' + m['family' + i + 'Rel'] + ')' : '')
+      }
+      return this.mask(num)
+    },
     mask (m) { return String(m).replace(/^(\d{2})\d{6}(\d{2})$/, '+91 $1******$2') },
     when (ts) { return new Intl.DateTimeFormat([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ts)) },
-    fail (form, r) { this.err = { form, field: r.field || '', text: r.error || 'Something went wrong. Try again.' } },
+    fail (form, r) {
+      this.err = { form, field: r.field || '', text: r.error || 'Something went wrong. Try again.' }
+      this.$nextTick(() => { const el = this.$el && this.$el.querySelector('[aria-invalid="true"]'); if (el) el.focus() })
+    },
     async post (path, body) {
       try {
         const res = await fetch('/v2v/api' + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
@@ -254,14 +367,26 @@ export default {
         return Object.assign({ ok: res.ok }, j)
       } catch (e) { return { ok: false, error: 'The SCADA server is not reachable.' } }
     },
-    async saveProfile () {
-      this.err = { form: '', field: '', text: '' }; this.done = ''; this.busy = 'profile'
-      const r = await this.post('/profile', { name: this.f.name, family1: this.f.family1, family2: this.f.family2 })
+    async saveProfile (form, body) {
+      this.err = { form: '', field: '', text: '' }; this.done = ''; this.busy = form
+      const r = await this.post('/profile', body)
       this.busy = ''
-      if (!r.ok) return this.fail('profile', r)
+      if (!r.ok) return this.fail(form, r)
       this.me = Object.assign({}, this.me, r.profile)
       window.$v2vMeVal = this.me; window.$v2vMe = Promise.resolve(this.me)
-      this.resetForm(); this.done = 'profile'
+      if (form === 'details') this.resetDetails(); else this.resetContacts()
+      this.done = form
+    },
+    saveDetails () {
+      const f = this.f
+      return this.saveProfile('details', { name: f.name, email: f.email, dob: f.dob, licence: f.licence, address: f.address })
+    },
+    saveContacts () {
+      const c = this.c
+      if (!this.digits(c.family2) && (c.family2Name.trim() || c.family2Rel)) {
+        return this.fail('contacts', { field: 'family2', error: 'Enter a mobile number for contact 2, or remove the contact.' })
+      }
+      return this.saveProfile('contacts', Object.assign({}, c))
     },
     async savePassword () {
       this.err = { form: '', field: '', text: '' }; this.done = ''
@@ -270,7 +395,7 @@ export default {
       const r = await this.post('/password', { current: this.pw.current, next: this.pw.next })
       this.busy = ''
       if (!r.ok) return this.fail('password', r)
-      this.pw = { current: '', next: '', repeat: '' }; this.done = 'password'
+      this.pw = { current: '', next: '', repeat: '' }; this.showPw = false; this.done = 'password'
     },
     async loadSos () {
       try {
@@ -312,6 +437,31 @@ export default {
 .pfx-f .vx-input, .pfx-del .vx-input { width: 100%; min-height: 42px; background: var(--input-bg); }
 .pfx-f .vx-input[readonly] { background: var(--panel2); color: var(--muted); }
 .pfx-f .vx-input[aria-invalid="true"] { border-color: var(--crit); box-shadow: 0 0 0 1px var(--crit); }
+.pfx-f textarea.vx-input { resize: vertical; min-height: 64px; line-height: 1.45; }
+.pfx-f .vx-select { width: 100%; min-height: 42px; background: var(--input-bg); }
+.pfx-f .vx-select[aria-invalid="true"] { border-color: var(--crit); box-shadow: 0 0 0 1px var(--crit); }
+.pfx-count { text-align: right; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.pfx-pre { display: flex; align-items: stretch; }
+.pfx-pre span { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--border2); border-right: 0; border-radius: var(--r) 0 0 var(--r); background: var(--panel2); color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.pfx-pre .vx-input { border-radius: 0 var(--r) var(--r) 0; }
+.pfx-contact { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px 0; margin: 0 0 12px; min-width: 0; }
+.pfx-contact legend { font-size: 13px; font-weight: 700; padding: 0 6px; display: flex; align-items: center; gap: 8px; }
+.pfx-contact legend small { font-weight: 500; color: var(--muted); }
+.pfx-rm { font-size: 12.5px; }
+.pfx-three { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 12px; }
+.pfx-med { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.pfx-pwrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
+.pfx-chk { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 32px; }
+.pfx-chk input { width: 16px; height: 16px; accent-color: var(--accent); }
+.pfx-meter { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: -4px 0 12px; }
+.pfx-meter-bar { flex: 1; max-width: 160px; height: 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--border); overflow: hidden; }
+.pfx-meter-bar i { display: block; height: 100%; width: 100%; transform: scaleX(.1); transform-origin: left; background: var(--crit); transition: transform .2s cubic-bezier(.2,0,0,1); }
+.pfx-meter[data-s="1"] .pfx-meter-bar i { transform: scaleX(.34); background: var(--crit); }
+.pfx-meter[data-s="2"] .pfx-meter-bar i { transform: scaleX(.67); background: #d9a400; }
+.pfx-meter[data-s="3"] .pfx-meter-bar i { transform: none; background: var(--ok); }
+@media (prefers-reduced-motion: reduce) { .pfx-meter-bar i { transition: none; } }
+@media (max-width: 900px) { .pfx-three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pfx-three > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .pfx-three, .pfx-med { grid-template-columns: 1fr; } }
 .pfx-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 @media (max-width: 640px) { .pfx-two { grid-template-columns: 1fr; } .stx-row { flex-wrap: wrap; } .pfx-head > div { flex: 1 1 calc(100% - 72px) !important; } }
 .pfx-sub { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; }

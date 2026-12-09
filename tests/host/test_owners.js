@@ -138,6 +138,34 @@ const cookieOf = (r) => (r.headers['set-cookie'] || [''])[0].split(';')[0];
     ok(r.status === 400 && r.json.field === 'family1', 'own number refused as family');
     r = await c('POST', '/v2v/api/profile', { name: 'X', family1: '9123456781' });
     ok(r.status === 401, 'profile needs login');
+
+    // extra profile fields: contact names/relations, personal and medical details (partial updates)
+    r = await c('POST', '/v2v/api/profile', { family1Name: 'Lakshmi', family1Rel: 'mother', email: 'Ravi@Example.com', dob: '1990-05-17',
+        bloodGroup: 'b+', licence: 'ka01 2011 0012345', address: '12, MG Road\nBengaluru', medical: 'Allergic to penicillin' }, ck2);
+    const p = r.json && r.json.profile;
+    ok(r.status === 200 && p.family1Name === 'Lakshmi' && p.family1Rel === 'Mother' && p.email === 'ravi@example.com' && p.dob === '1990-05-17' &&
+        p.bloodGroup === 'B+' && p.licence === 'KA0120110012345' && p.address === '12, MG Road\nBengaluru' && p.medical === 'Allergic to penicillin', 'extra fields saved + normalised');
+    ok(p.name === 'Ravi K' && p.family1 === '9123456781' && p.family2 === '9123456782', 'fields not sent are kept');
+    for (const [body, field] of [[{ email: 'not-an-email' }, 'email'], [{ dob: '2099-01-01' }, 'dob'], [{ dob: '1990-02-30' }, 'dob'],
+        [{ bloodGroup: 'C+' }, 'bloodGroup'], [{ licence: '12345' }, 'licence'], [{ family1Rel: 'Boss' }, 'family1Rel'],
+        [{ family2Name: 'R2-D2' }, 'family2Name'], [{ address: 'x'.repeat(201) }, 'address'], [{ family2: '9123456781' }, 'family2']]) {
+        r = await c('POST', '/v2v/api/profile', body, ck2);
+        ok(r.status === 400 && r.json.field === field, 'rejects bad ' + field);
+    }
+    r = await c('POST', '/v2v/api/profile', { family2Name: 'Arjun', family2Rel: 'Brother' }, ck2);
+    ok(r.status === 200 && r.json.profile.family2Name === 'Arjun', 'contact 2 named');
+    r = await c('POST', '/v2v/api/profile', { family2: '' }, ck2);
+    ok(r.status === 200 && r.json.profile.family2 === null && r.json.profile.family2Name === '' && r.json.profile.family2Rel === '', 'removing contact 2 clears its name');
+    r = await c('POST', '/v2v/api/profile', { family2Name: 'Arjun', family2Rel: 'Brother' }, ck2);
+    ok(r.status === 400 && r.json.field === 'family2', 'contact 2 name without a number refused (not silently dropped)');
+    ok(owners.normEmail('name@example.xn--h2brj9c') === 'name@example.xn--h2brj9c', 'punycode TLD email accepted');
+    r = await c('POST', '/v2v/api/profile', { email: '', medical: '' }, ck2);
+    ok(r.status === 200 && r.json.profile.email === '' && r.json.profile.medical === '' && r.json.profile.bloodGroup === 'B+', 'optional fields cleared');
+    r = await c('GET', '/v2v/api/me', undefined, ck2);
+    ok(r.json.family1Rel === 'Mother' && r.json.licence === 'KA0120110012345', '/me returns the new fields');
+    r = await c('POST', '/v2v/api/profile', { family2: '9123456782' }, ck2);
+    ok(r.status === 200, 'contact 2 restored');
+    ok(owners.normDob('2010-12-08', Date.UTC(2026, 11, 8)) === '2010-12-08' && owners.normDob('2010-12-09', Date.UTC(2026, 11, 8)) === null, 'minimum age boundary');
     r = await c('GET', '/v2v/api/my-sos', undefined, ck2);
     ok(r.status === 200 && r.json.messages.length === 1 && r.json.messages[0].recipient === '9123456780', 'owner sees sent SOS');
     r = await c('POST', '/v2v/api/password', { current: 'nope-nope', next: 'newsecret123' }, ck2);

@@ -14,7 +14,7 @@
         </div>
       </div>
       <nav class="sh-nav">
-        <a v-for="it in navItems" :key="it.p" class="sh-item" :class="{ on: active(it.p) }" :title="collapsed ? it.t : ''" @click="nav(it.p)">
+        <a v-for="it in menuItems" :key="it.p" class="sh-item" :class="{ on: active(it.p) }" :title="collapsed ? it.t : ''" @click="nav(it.p)">
           <v-icon :icon="it.i" size="21"></v-icon>
           <span class="sh-item-t">{{ it.t }}</span>
           <span v-if="it.p === '/alarms' && alarmCount" class="sh-count">{{ alarmCount }}</span>
@@ -78,10 +78,11 @@ export default {
       items: [
         { p: '/overview', t: 'Overview', i: 'mdi-view-dashboard-outline' },
         { p: '/twin', t: 'Live Twin', i: 'mdi-road-variant' },
-        { p: '/map', t: 'Live Map', i: 'mdi-map-marker-radius-outline' },
-        { p: '/vehicles', t: 'Vehicles', i: 'mdi-car-multiple' },
+        // hidden: kept (page still opens by URL) but not listed in the menu
+        { p: '/map', t: 'Live Map', i: 'mdi-map-marker-radius-outline', hidden: true },
+        { p: '/vehicles', t: 'Vehicles', i: 'mdi-car-multiple', hidden: true },
         { p: '/driver', t: 'Driver View', i: 'mdi-steering' },
-        { p: '/alarms', t: 'Alarms & Events', i: 'mdi-bell-outline' },
+        { p: '/alarms', t: 'Alerts', i: 'mdi-bell-outline' },
         { p: '/communication', t: 'Communication', i: 'mdi-signal-cellular-3' },
         { p: '/history', t: 'History & Reports', i: 'mdi-chart-timeline-variant' },
         { p: '/controls', t: 'System Controls', i: 'mdi-tune-variant' },
@@ -98,6 +99,7 @@ export default {
       const ownerNames = { '/twin': 'My Drive', '/vehicles': 'My Vehicle', '/alarms': 'My Alerts' }
       return this.items.filter((i) => !this.operatorOnly.includes(i.p)).map((i) => Object.assign({}, i, { t: ownerNames[i.p] || i.t }))
     },
+    menuItems () { return this.navItems.filter((i) => !i.hidden) },
     sosRecent () { return (this.me && this.me.sosRecent) || [] },
     sosTo () {
       const ts = this.sosRecent.length ? this.sosRecent[0].ts : 0

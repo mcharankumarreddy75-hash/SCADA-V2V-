@@ -171,11 +171,12 @@
     views.login.hidden = name !== 'login'
     views.reg.hidden = name !== 'reg'
     $('#card').classList.toggle('wide', name === 'reg')
-    document.title = (name === 'reg' ? 'Create account' : 'Sign in') + ' · V2V SCADA'
+    document.title = (name === 'reg' ? 'Create account' : 'Sign in') + ' · V2V Road Safety'
     if (focus) { const f = $('input', views[name]); if (f) f.focus() }
   }
   const fromHash = (focus) => showView(location.hash === '#register' ? 'reg' : 'login', focus)
-  window.addEventListener('hashchange', () => fromHash(true))
+  // only the two form hashes switch the card; section links (#features, #hardware …) just scroll
+  window.addEventListener('hashchange', () => { if (location.hash === '#register' || location.hash === '#signin') fromHash(true) })
   fromHash(false)
 
   // ---------- show / hide password
@@ -302,4 +303,26 @@
     const r = await submit(form, '/sos-inbox', values(form), 'Loading…')
     if (r) { setBusy(form, null); renderInbox(r.messages) }
   })
+
+  // ---------- project sections: fade in on scroll, highlight the current section in the header
+  if ('IntersectionObserver' in window) {
+    document.documentElement.classList.add('js')
+    const items = $$('.sec .panel, .steps li, .feat, .hw article, .node, .spec-t, .timeline, .film')
+    items.forEach((x) => x.classList.add('reveal'))
+    const ro = new IntersectionObserver((es) => es.forEach((e) => {
+      if (e.isIntersecting) { e.target.classList.add('in'); ro.unobserve(e.target) }
+    }), { rootMargin: '0px 0px -8% 0px' })
+    items.forEach((x) => ro.observe(x))
+    const links = $$('.sections a')
+    const so = new IntersectionObserver((es) => es.forEach((e) => {
+      if (!e.isIntersecting) return
+      links.forEach((a) => {
+        const on = a.getAttribute('href') === '#' + e.target.id
+        a.classList.toggle('on', on)
+        if (on) a.setAttribute('aria-current', 'true')
+        else a.setAttribute('aria-current', 'false')
+      })
+    }), { rootMargin: '-45% 0px -50% 0px' })
+    $$('.sec').forEach((x) => so.observe(x))
+  }
 })()
