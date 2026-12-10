@@ -10,6 +10,8 @@ Options:
     --id N          vehicle ID 1..254 (-DMY_VEHICLE_ID=N)
     --sim           simulation mode (-DSIM_MODE=1)
     --gateway       gateway build (-DIS_GATEWAY=1); needs gateway.cpp
+    --gw-uart       with --gateway: Modbus on USART1 (PA9/PA10, USB-TTL adapter) instead of the
+                    Blue Pill USB (-DGW_UART=1, built with USB off). The USART1 debug log is then off.
     --log           LOG_MODE=1: 20 Hz CSV log (a_long, a_total, az_hp, roll, pitch, speed, level, TTC) for threshold tuning
     --compile-only  build only, do not upload
     --port PORT     upload port (not needed for SWD upload; passed through if given)
@@ -52,6 +54,8 @@ def build_extra_flags(args):
         flags.append("-DSIM_MODE=1")
     if args.gateway:
         flags.append("-DIS_GATEWAY=1")
+    if args.gw_uart:
+        flags.append("-DGW_UART=1")
     if args.log:
         flags.append("-DLOG_MODE=1")
     return " ".join(flags)
@@ -67,6 +71,7 @@ def main():
     p.add_argument("--id", type=int, required=True, help="vehicle ID, 1..254")
     p.add_argument("--sim", action="store_true", help="simulation mode (SIM_MODE=1)")
     p.add_argument("--gateway", action="store_true", help="gateway build (IS_GATEWAY=1)")
+    p.add_argument("--gw-uart", action="store_true", help="with --gateway: Modbus on USART1 (USB-TTL) instead of USB")
     p.add_argument("--log", action="store_true", help="LOG_MODE=1: 20 Hz CSV data log for threshold tuning (S13.3)")
     p.add_argument("--compile-only", action="store_true", help="compile, do not upload")
     p.add_argument("--port", help="upload port (optional)")
@@ -76,7 +81,12 @@ def main():
     if not 1 <= args.id <= 254:
         p.error("--id must be 1..254")
 
+    if args.gw_uart and not args.gateway:
+        p.error("--gw-uart needs --gateway")
+
     fqbn = FQBN_FILE.read_text().strip()
+    if args.gw_uart:
+        fqbn = fqbn.replace("usb=CDCgen", "usb=none")   # USB unused: Modbus is on USART1
     cli = find_arduino_cli()
     build_path = f"build/obu{args.id}"
     extra = build_extra_flags(args)

@@ -1,6 +1,6 @@
 // Phase 6 gateway (spec S11). Compiled only when IS_GATEWAY = 1. Portable Modbus logic lives in
 // modbus_rtu.cpp; this file does the Arduino I/O (USB Serial), register mapping and commands.
-// Never print to USB Serial here: USB carries Modbus only (debug goes to Serial1).
+// Never print to the Modbus port here: it carries Modbus only. GW_UART selects USB CDC (0) or USART1 (1).
 #include "gateway.h"
 
 #if IS_GATEWAY
@@ -55,23 +55,29 @@ static void on_write(void *ctx, uint16_t addr, uint16_t value) {
     }
 }
 
+#if GW_UART
+#define GW_SERIAL Serial1
+#else
+#define GW_SERIAL Serial
+#endif
+
 void gw_init(void) {
     memset(s_regs, 0, sizeof s_regs);
     mb_init(&s_mb, MODBUS_SLAVE_ID, s_regs, on_write, NULL);
-    Serial.begin(MODBUS_BAUD);
+    GW_SERIAL.begin(MODBUS_BAUD);
 }
 
 void gw_poll(uint32_t now_ms) {
     (void)now_ms;
-    int avail = Serial.available();
+    int avail = GW_SERIAL.available();
     while (avail-- > 0) {
-        int c = Serial.read();
+        int c = GW_SERIAL.read();
         if (c < 0) {
             break;
         }
         size_t n = mb_feed(&s_mb, (uint8_t)c, (uint32_t)micros());
         if (n > 0) {
-            Serial.write(s_mb.tx, n);
+            GW_SERIAL.write(s_mb.tx, n);
         }
     }
 }

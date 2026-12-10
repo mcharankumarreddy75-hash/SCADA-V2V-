@@ -368,13 +368,13 @@ static void csv_emit(uint32_t now) {
 
 // Writes the header and the pending row to each port, as far as its transmit buffer has room.
 static void csv_pump(void) {
-    if (csv_hdr_uart < CSV_HDR_LEN) {
+    if (UART_DEBUG_ON && csv_hdr_uart < CSV_HDR_LEN) {
         size_t room = (size_t)Serial1.availableForWrite();
         size_t want = CSV_HDR_LEN - csv_hdr_uart;
         if (want > room) want = room;
         if (want > 0) csv_hdr_uart += Serial1.write((const uint8_t *)csv_header + csv_hdr_uart, want);
     }
-    if (csv_pos_uart < csv_len) {
+    if (UART_DEBUG_ON && csv_pos_uart < csv_len) {
         size_t room = (size_t)Serial1.availableForWrite();
         size_t want = csv_len - csv_pos_uart;
         if (want > room) want = room;
@@ -472,7 +472,7 @@ static void fmt_tenths(char *out, size_t cap, double v) {
 }
 
 static void build_log(uint32_t now) {
-    if (log_len != 0 && log_pos_uart < log_len) return;   // previous line still on Serial1: skip this second
+    if (UART_DEBUG_ON && log_len != 0 && log_pos_uart < log_len) return;   // previous line still on Serial1: skip this second
 
     const gps_state_t *g = gps_get();
     const power_state_t *pw = power_get();
@@ -524,7 +524,7 @@ static void build_log(uint32_t now) {
 // Writes as many pending bytes as each port has room for. Never waits.
 static void log_pump(void) {
     if (log_len == 0) return;
-    if (log_pos_uart < log_len) {
+    if (UART_DEBUG_ON && log_pos_uart < log_len) {
         size_t room = (size_t)Serial1.availableForWrite();
         size_t want = log_len - log_pos_uart;
         if (want > room) want = room;

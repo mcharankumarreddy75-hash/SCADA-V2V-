@@ -97,6 +97,10 @@
 // ===== Modbus =====
 #define MODBUS_SLAVE_ID  1
 #define MODBUS_BAUD      115200
+#ifndef GW_UART
+#define GW_UART          0        // 1 = gateway Modbus on USART1 (PA9/PA10 via a USB-TTL adapter) instead of USB CDC
+#endif
+#define UART_DEBUG_ON    (!(IS_GATEWAY && GW_UART))   // USART1 debug/CSV output is off when it carries Modbus
 
 // ===== Added in Phase 4 =====
 // Radio
