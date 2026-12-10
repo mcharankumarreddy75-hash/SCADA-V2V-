@@ -13,6 +13,9 @@ Record answers here. Claude Code reads this at the start of every session.
 | 7 | RadioLib begin() order + CR convention | RadioLib 8.0.0: `begin(const ConfigLoRa_t&)` (freq/bw in Hz); codingRate 5 = 4/5; IRQ setter `setDio1Action`; `setRfSwitchPins(rxEn, txEn)`; `getTimeOnAir()` in µs; CRC error = `RADIOLIB_ERR_CRC_MISMATCH` | ✅ checked in source (Phase 2/4) |
 | 8 | Neo-6M accepts 5 V on VCC | | ⏳ check module/seller page |
 
+## Hardware notes
+- IMU module returns WHO_AM_I = 0x74, not 0x68 (2026-12-10, T3 bring-up over FTDI). Chip identity unverified. On the user's decision the firmware accepts both (`IMU_WHO_AM_I_ALT` in config.h). Accel/gyro scaling not yet confirmed against flat-still values on this chip.
+
 ## Toolchain notes
 - STM32duino core 3.1.0: `HardwareSerial` has no (rx, tx) pin constructor → use `Uart GPSSerial(PIN_GPS_RX, PIN_GPS_TX);`.
 - RadioLib prints a harmless `#warning` about USB CDC debug output on every build.

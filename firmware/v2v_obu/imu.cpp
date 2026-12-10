@@ -62,7 +62,8 @@ bool imu_init() {
     Wire.setClock(IMU_I2C_CLOCK_HZ);
 
     uint8_t who = 0;
-    if (!read_reg(IMU_REG_WHO_AM_I, &who) || who != IMU_WHO_AM_I_VALUE) return false;
+    if (!read_reg(IMU_REG_WHO_AM_I, &who)) return false;
+    if (who != IMU_WHO_AM_I_VALUE && who != IMU_WHO_AM_I_ALT) return false;
     if (!write_reg(IMU_REG_PWR_MGMT_1, IMU_VAL_PWR_MGMT_1)) return false;
     delay(IMU_WAKE_DELAY_MS);
     if (!write_reg(IMU_REG_SMPLRT_DIV, IMU_VAL_SMPLRT_DIV)) return false;

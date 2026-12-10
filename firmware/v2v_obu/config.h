@@ -142,6 +142,7 @@
 #define IMU_I2C_CLOCK_HZ          400000
 #define IMU_WAKE_DELAY_MS         50     // after PWR_MGMT_1 wake (boot only)
 #define IMU_WHO_AM_I_VALUE        0x68
+#define IMU_WHO_AM_I_ALT          0x74   // clone chip on our GY-521 boards (read 2026-12-10); accepted on user's decision
 #define IMU_REG_SMPLRT_DIV        0x19
 #define IMU_REG_CONFIG            0x1A
 #define IMU_REG_GYRO_CONFIG       0x1B
